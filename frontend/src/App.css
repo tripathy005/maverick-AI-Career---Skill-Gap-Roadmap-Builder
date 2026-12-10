@@ -1,0 +1,11 @@
+.home,
+.not-found {
+  max-width: 60rem;
+  margin-inline: auto;
+  padding: 2rem;
+}
+
+.not-found a {
+  color: #08765c;
+  text-decoration: underline;
+}
