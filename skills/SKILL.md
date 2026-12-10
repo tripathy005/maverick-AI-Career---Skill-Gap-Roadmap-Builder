@@ -33,6 +33,8 @@ Use the [55-point checklist](../docs/security/SECURITY_CHECKLIST.md) and [securi
 
 Use main as the primary branch. Each teammate makes meaningful commits with their own GitHub-associated identity on a feature branch and opens a PR for review before merge. Keep secrets out of Git. Record real contributions with accurate authorship.
 
+Use read-only Git inspection during setup. Preserve staged and unstaged work. Obtain explicit approval before staging, committing, or pushing. Group related changes into milestones. Do not automatically create or switch branches, change Git configuration, rewrite history, or force-push.
+
 Suggested branches include feature/frontend, feature/backend, feature/authentication, feature/ai-integration, feature/roadmap, feature/progress-tracking, feature/security, and feature/deployment.
 
 ## USBM × Mohs10 capstone compliance

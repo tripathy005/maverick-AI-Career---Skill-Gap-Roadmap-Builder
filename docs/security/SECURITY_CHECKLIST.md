@@ -63,3 +63,50 @@ Statuses are `NOT_STARTED`, `PLANNED`, `IMPLEMENTED`, `VERIFIED`, `FAILED`, and 
 | SEC-055 | Regular security updates and patch management | GitHub/ops | Schedule dependency and platform reviews and assign remediation owners | High | Review dated patch records and remaining findings | PLANNED | Pending |
 
 Release requires zero unresolved Critical or High vulnerabilities. Review dependency audits, Dependabot, Secret Scanning and push protection. Keep credentials server-side. Verify client and server validation, AI rate and token limits, safe AI failure handling, HTTPS and restricted CORS.
+
+## Local Django setup evidence
+
+On 10 December 2026, using Django 5.2.20 on Windows, `manage.py check` reported zero issues and the local development page returned HTTP 200. The following observations cover the base configuration. Full control verification is pending.
+
+- SEC-019. Confirmed `CsrfViewMiddleware` is enabled. Request-level CSRF tests are pending.
+- SEC-031 and SEC-032. Confirmed that Django requires `DJANGO_SECRET_KEY` and rejects a missing, empty, or example value. Confirmed that the example file is trackable and the local environment file is ignored. Deployment secret controls are pending.
+- SEC-042. Confirmed debug defaults to false, an explicit false is parsed correctly, and wildcard hosts are rejected. Production configuration checks are pending.
+
+## Initial REST API evidence
+
+On 10 December 2026, the Django system check and all six database-independent API tests passed. A loopback HTTP request with debug disabled returned HTTP 200 and the expected liveness JSON. Broader verification is pending.
+
+- SEC-006. DRF defaults to authenticated access. Tests confirmed the liveness view allows anonymous access. Protected endpoint authorization tests are pending.
+- SEC-014. Anonymous and authenticated throttle rates are configured. Threshold, concurrency, and production edge tests are pending.
+- SEC-019 and SEC-023. Django CSRF middleware remains enabled with provisional DRF session authentication. The API defaults to JSON parsing. Authenticated write and endpoint validation tests are pending.
+- SEC-024 and SEC-036. The liveness test asserts the exact two-field JSON response. Sensitive-field filtering for other endpoints is pending.
+- SEC-027. Tests confirmed headers for both configured loopback origins, allowed preflight, omission of approval for an unlisted origin, and disabled cross-origin credentials. Production origins are pending.
+- SEC-037. Tests confirmed HTTP 405 for unsupported methods. Exception handling and log redaction tests are pending.
+
+## PostgreSQL preparation and security plan
+
+- SEC-031, SEC-032, and SEC-036. Django loads the explicit backend environment file and gives process variables precedence. Git ignores local environment files and tracks the placeholder example. Keep database credentials out of frontend code, logs, and error output. Use separate environment credentials and rotate them after exposure and according to the deployment policy.
+- SEC-015 and SEC-047. Require TLS for Neon connections. Prefer `sslmode=verify-full` with trusted CA and hostname verification. Connection and certificate verification are pending.
+- SEC-016, SEC-033, and SEC-034. Verify encryption at rest and restrict database access to approved clients. Use separate development and production databases or branches and least-privilege roles. Give schema changes to a separate migration role. Verify permissions and network access before release.
+- SEC-017. Use the Django ORM and bind parameters for any raw SQL. Review actual query code when it exists.
+- SEC-035. Confirm encrypted backup retention and restricted restore access, document recovery steps and objectives, and rehearse restoring into an isolated environment.
+
+The database controls retain their existing statuses. Access configuration and recovery tests are pending.
+
+## PostgreSQL configuration evidence
+
+- SEC-015 and SEC-047. On 10 December 2026, offline checks confirmed that the PostgreSQL configuration requires TLS, preserves stronger certificate verification modes, and rejects weaker modes. Django's read-only `SELECT 1` returned `1` on the approved pooled Neon development endpoint. Psycopg confirmed TLS on the client-to-pooler connection. `pg_stat_ssl` reported no TLS on the PostgreSQL backend session, so TLS across both legs remains unverified. Certificate hostname verification and direct-endpoint verification are pending.
+- SEC-031, SEC-032, SEC-036, and SEC-037. Offline checks confirmed sanitized configuration errors for missing, placeholder, malformed, and non-PostgreSQL URLs. Git still ignores the local environment file. API tests passed with database access blocked.
+- SEC-034. The development role owns the database, can create databases and roles, has `USAGE` and `CREATE` on `public`, and can bypass row-level security. It is not a superuser. Use a separate least-privilege runtime role before deployment. No permissions were changed.
+- SEC-016, SEC-017, SEC-033, and SEC-035. Provider encryption at rest, application query review, access restrictions, backups, and recovery remain pending. The overall control statuses are unchanged.
+
+## Settings profiles and application foundation evidence
+
+- SEC-002 and SEC-003. The project retains Django's PBKDF2 hashing defaults and standard password validators, with a 12-character minimum. Password enrollment, recovery, and Argon2id are pending authentication development.
+- SEC-015, SEC-025, SEC-027, SEC-028, and SEC-042. Offline production checks exercised HTTPS redirection, host rejection, nosniff, frame denial, referrer policy, and allowlisted CORS. Secure cookie flags are configured. Live cookie and proxy checks are pending. Django deploy check reported `security.W004` while HSTS is deferred until hosting is verified.
+- SEC-019. Both profiles retain Django's CSRF middleware and explicit trusted-origins settings. Authenticated write tests remain pending.
+- SEC-026. Plan separate React and Django admin policies and report-only validation. No CSP enforcement is configured.
+- SEC-031, SEC-032, SEC-036, SEC-037, and SEC-044. Development loads the ignored local environment file with process precedence. Production uses injected settings, disables debug, and emits metadata-only console logs. A synthetic secret in a log message was omitted during verification. Hosting log controls, monitoring, and exception review are pending.
+- SEC-045 and SEC-046. Administrative audit records and suspicious-activity detection are planned.
+
+These observations record partial implementation and scoped verification. Overall control statuses are preserved.

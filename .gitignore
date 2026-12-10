@@ -37,6 +37,7 @@ id_ed25519
 
 # Dependencies and build output
 node_modules/
+staticfiles/
 dist/
 build/
 .vite/

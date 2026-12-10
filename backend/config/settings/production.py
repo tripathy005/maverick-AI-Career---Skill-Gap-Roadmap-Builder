@@ -1,0 +1,37 @@
+"""Deployment settings. Supply configuration through the process environment."""
+
+import os
+
+from django.core.exceptions import ImproperlyConfigured
+
+from .base import *  # noqa: F403
+from .base import allowed_hosts, allowed_origins
+
+DEBUG = False
+ALLOWED_HOSTS = allowed_hosts()
+CORS_ALLOWED_ORIGINS = allowed_origins("DJANGO_CORS_ALLOWED_ORIGINS", https_only=True)
+CSRF_TRUSTED_ORIGINS = allowed_origins("DJANGO_CSRF_TRUSTED_ORIGINS", https_only=True)
+if not ALLOWED_HOSTS or not CORS_ALLOWED_ORIGINS or not CSRF_TRUSTED_ORIGINS:
+    raise ImproperlyConfigured(
+        "Production requires explicit hosts, CORS origins, and CSRF origins."
+    )
+
+SECURE_SSL_REDIRECT = True
+SESSION_COOKIE_SECURE = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SECURE = True
+CSRF_COOKIE_HTTPONLY = True
+CSRF_COOKIE_SAMESITE = "Lax"
+X_FRAME_OPTIONS = "DENY"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+try:
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "0"))
+except ValueError:
+    raise ImproperlyConfigured("DJANGO_HSTS_SECONDS must be a nonnegative integer.") from None
+if SECURE_HSTS_SECONDS < 0:
+    raise ImproperlyConfigured("DJANGO_HSTS_SECONDS must be a nonnegative integer.")
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
