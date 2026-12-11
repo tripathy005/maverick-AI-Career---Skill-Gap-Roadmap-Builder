@@ -111,7 +111,7 @@ export async function refreshAccessToken() {
 }
 
 api.interceptors.request.use((config) => {
-  const requestUrl = new URL(config.url || '', config.baseURL || apiOrigin)
+  const requestUrl = new URL(api.getUri(config), window.location.origin)
   if (requestUrl.origin !== apiOrigin) return config
   const token = getAccessToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
