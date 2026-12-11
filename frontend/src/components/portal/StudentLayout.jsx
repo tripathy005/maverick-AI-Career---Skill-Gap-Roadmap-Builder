@@ -8,10 +8,11 @@ import {
   PanelLeftOpen,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
 import logo from '../../assets/logo.png'
 import { BRANDING } from '../../config/branding.js'
+import { useAuth } from '../../hooks/useAuth.js'
 
 const navigation = [
   {
@@ -20,15 +21,36 @@ const navigation = [
     icon: 'dashboard',
     available: true,
   },
-  { label: 'Learning Hub', path: '/learning', icon: 'learning' },
+  {
+    label: 'Learning Hub',
+    path: '/learning',
+    icon: 'learning',
+    available: true,
+  },
   {
     label: 'Assessments & Mock Tests',
     path: '/assessments',
     icon: 'assessment',
+    available: true,
   },
-  { label: 'Jobs & Internships', path: '/jobs', icon: 'jobs' },
-  { label: 'Resume Analyzer', path: '/resume', icon: 'resume' },
-  { label: 'My Profile', path: '/profile', icon: 'profile' },
+  {
+    label: 'Jobs & Internships',
+    path: '/jobs',
+    icon: 'jobs',
+    available: true,
+  },
+  {
+    label: 'Resume Analyzer',
+    path: '/resume',
+    icon: 'resume',
+    available: true,
+  },
+  {
+    label: 'My Profile',
+    path: '/profile',
+    icon: 'profile',
+    available: true,
+  },
 ]
 
 const navIcons = {
@@ -49,13 +71,45 @@ export default function StudentLayout({
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
-  const [notice, setNotice] = useState('')
+  const closeMobileRef = useRef(null)
+  const { logout, user } = useAuth()
+  const navigate = useNavigate()
+  const authenticatedStudent = user
+    ? {
+        name: user.full_name || 'Student',
+        initials: (user.full_name || 'Student')
+          .split(' ')
+          .map((part) => part[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase(),
+      }
+    : student || { name: 'Student', initials: 'ST' }
 
-  function handleLogout() {
+  useEffect(() => {
+    if (!mobileOpen) return undefined
+    closeMobileRef.current?.focus()
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setMobileOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mobileOpen])
+
+  async function handleLogout() {
     setProfileOpen(false)
-    setNotice(
-      'Preview only: logout will be connected to the authentication service later.',
-    )
+    try {
+      await logout()
+      navigate('/login', { replace: true })
+    } catch {
+      navigate('/login', {
+        replace: true,
+        state: {
+          message:
+            'Your local session ended, but server logout could not be confirmed. Please try again before signing in.',
+        },
+      })
+    }
   }
 
   return (
@@ -85,6 +139,7 @@ export default function StudentLayout({
           <button
             type="button"
             className="portal-close-mobile"
+            ref={closeMobileRef}
             aria-label="Close navigation"
             onClick={() => setMobileOpen(false)}
           >
@@ -102,6 +157,7 @@ export default function StudentLayout({
                   `portal-nav-item ${isActive ? 'is-active' : ''}`
                 }
                 onClick={() => setMobileOpen(false)}
+                title={collapsed ? item.label : undefined}
               >
                 <span className="portal-nav-icon" aria-hidden="true">
                   {navIcons[item.icon]}
@@ -196,18 +252,22 @@ export default function StudentLayout({
                 aria-haspopup="menu"
                 onClick={() => setProfileOpen((value) => !value)}
               >
-                <span className="student-avatar">{student.initials}</span>
-                <span className="student-name">{student.name}</span>
+                <span className="student-avatar">
+                  {authenticatedStudent.initials}
+                </span>
+                <span className="student-name">
+                  {authenticatedStudent.name}
+                </span>
                 <ChevronDown aria-hidden="true" />
               </button>
               {profileOpen && (
                 <div className="profile-menu" role="menu">
                   <Link
-                    to="/dashboard"
+                    to="/profile"
                     role="menuitem"
                     onClick={() => setProfileOpen(false)}
                   >
-                    <CircleUserRound aria-hidden="true" /> Profile preview
+                    <CircleUserRound aria-hidden="true" /> Profile
                   </Link>
                   <button type="button" role="menuitem" onClick={handleLogout}>
                     <LogOut aria-hidden="true" /> Logout
@@ -217,14 +277,6 @@ export default function StudentLayout({
             </div>
           </div>
         </header>
-        {notice && (
-          <div className="portal-notice" role="status">
-            {notice}
-            <button type="button" onClick={() => setNotice('')}>
-              Dismiss
-            </button>
-          </div>
-        )}
         <main className="portal-content" data-preview-state={pageState}>
           {children}
         </main>
