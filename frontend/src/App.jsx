@@ -1,20 +1,91 @@
-import { Link, Route, Routes } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Route, Routes } from 'react-router-dom'
+import ForgotPassword from './pages/ForgotPassword.jsx'
+import Dashboard from './pages/Dashboard.jsx'
 import Home from './pages/Home.jsx'
+import Login from './pages/Login.jsx'
+import Learning from './pages/Learning.jsx'
+import Jobs from './pages/Jobs.jsx'
+import Resume from './pages/Resume.jsx'
+import Profile from './pages/Profile.jsx'
+import NotFound from './pages/NotFound.jsx'
+import Assessments from './pages/Assessments.jsx'
+import Onboarding from './pages/Onboarding.jsx'
+import ResetPassword from './pages/ResetPassword.jsx'
+import Signup from './pages/Signup.jsx'
+import { BRANDING } from './config/branding.js'
+import ProtectedRoute from './routes/ProtectedRoute.jsx'
 import './App.css'
 
 export default function App() {
+  useEffect(() => {
+    document.title = BRANDING.name
+  }, [])
+
   return (
     <Routes>
       <Route path="/" element={<Home />} />
       <Route
-        path="*"
+        path="/dashboard"
         element={
-          <main className="not-found">
-            <h1>Page not found</h1>
-            <Link to="/">Return home</Link>
-          </main>
+          <ProtectedRoute>
+            <Dashboard />
+          </ProtectedRoute>
         }
       />
+      <Route
+        path="/onboarding"
+        element={
+          <ProtectedRoute>
+            <Onboarding />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/learning"
+        element={
+          <ProtectedRoute>
+            <Learning />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/assessments"
+        element={
+          <ProtectedRoute>
+            <Assessments />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/jobs"
+        element={
+          <ProtectedRoute>
+            <Jobs />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/resume"
+        element={
+          <ProtectedRoute>
+            <Resume />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/profile"
+        element={
+          <ProtectedRoute>
+            <Profile />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="*" element={<NotFound />} />
     </Routes>
   )
 }
