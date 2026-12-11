@@ -11,6 +11,21 @@ DEBUG = False
 ALLOWED_HOSTS = allowed_hosts()
 CORS_ALLOWED_ORIGINS = allowed_origins("DJANGO_CORS_ALLOWED_ORIGINS", https_only=True)
 CSRF_TRUSTED_ORIGINS = allowed_origins("DJANGO_CSRF_TRUSTED_ORIGINS", https_only=True)
+
+MIDDLEWARE = [
+    MIDDLEWARE[0],
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    *MIDDLEWARE[1:],
+]
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+
 frontend_origins = allowed_origins("FRONTEND_BASE_URL", https_only=True)
 if len(frontend_origins) > 1 or (EMAIL_HOST_USER and EMAIL_HOST_PASSWORD and not frontend_origins):
     raise ImproperlyConfigured("Password recovery email requires a single HTTPS FRONTEND_BASE_URL.")

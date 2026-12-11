@@ -1,0 +1,108 @@
+# Render deployment
+
+The Maverick backend is deployed as a Render Web Service from the `main`
+branch. Developers work on feature branches; approved changes are merged into
+`main`, and Render redeploys automatically on commit.
+
+## Render service configuration
+
+- Root directory: `backend`
+- Branch: `main`
+- Auto-deploy: `On Commit`
+- Build command:
+
+  ```text
+  pip install -r requirements.txt && python manage.py collectstatic --noinput
+  ```
+
+- Start command:
+
+  ```text
+  gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+  ```
+
+- Health check path: `/api/v1/health/`
+
+The WSGI module is `config.wsgi:application`. WhiteNoise serves the collected
+admin and application static files in production. Development settings do not
+enable WhiteNoise or the manifest storage backend.
+
+## Required Render environment variables
+
+Configure real values in Render's private environment settings. Never commit
+secret values.
+
+```text
+DJANGO_SETTINGS_MODULE=config.settings.production
+DJANGO_SECRET_KEY=<strong-production-secret>
+JWT_SIGNING_KEY=<strong-random-jwt-key>
+DATABASE_URL=<Neon-PostgreSQL-URL-with-TLS>
+DJANGO_ALLOWED_HOSTS=<Render-hostname-or-approved-api-host>
+DJANGO_CORS_ALLOWED_ORIGINS=<HTTPS-frontend-origin>
+DJANGO_CSRF_TRUSTED_ORIGINS=<HTTPS-frontend-origin>
+FRONTEND_BASE_URL=<HTTPS-frontend-origin>
+DJANGO_SECURE_SSL_REDIRECT=false
+DJANGO_TRUST_X_FORWARDED_PROTO=false
+DJANGO_HSTS_SECONDS=0
+DJANGO_LOG_LEVEL=INFO
+AUTH_COOKIE_SAMESITE=None
+CSRF_COOKIE_SAMESITE=None
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_USE_TLS=true
+EMAIL_USE_SSL=false
+EMAIL_HOST_USER=<SMTP-user>
+EMAIL_HOST_PASSWORD=<SMTP-app-password>
+DEFAULT_FROM_EMAIL=<sender-address>
+EMAIL_TIMEOUT=10
+PASSWORD_RESET_TIMEOUT=900
+```
+
+Production settings force secure cookies. Keep CORS and CSRF origins explicit;
+do not use wildcard origins with credentials. `DATABASE_URL` must point to the
+approved production Neon database, not the development database.
+
+## Verification before merge
+
+From `backend` with the virtual environment activated:
+
+```powershell
+python manage.py check --deploy
+python manage.py collectstatic --noinput --dry-run
+python manage.py test api.tests apps.accounts.tests apps.accounts.test_password_recovery
+```
+
+Tests use Django's isolated test database. They do not modify the shared
+development database. Password-reset tests use Django's locmem email backend;
+they do not send real emails.
+
+## Controlled production migrations
+
+Do not apply migrations from a developer machine. For a model change:
+
+1. Create and review migrations on the feature branch.
+2. Run the migration checks and isolated test suite.
+3. Review the SQL for destructive or long-running operations.
+4. Obtain backend-team approval and merge the migration into `main`.
+5. Back up or verify Neon recovery coverage.
+6. Run the approved migration against the production database during the
+   coordinated release window:
+
+   ```bash
+   cd backend
+   python manage.py migrate --noinput
+   ```
+
+7. Verify migration status and the health endpoint after migration.
+
+The Render build does not apply migrations automatically. This keeps schema
+changes controlled and prevents an unreviewed deployment from changing the
+production database.
+
+## Adding future APIs
+
+New APIs should be added under the existing Django/DRF project and versioned
+URL structure. Keep existing `/api/v1/` contracts compatible, add tests, and
+merge approved changes into `main`. Render automatically rebuilds and starts
+the same WSGI service; no new deployment architecture is required.
