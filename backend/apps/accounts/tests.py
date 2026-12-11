@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -10,6 +10,54 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 User = get_user_model()
+
+
+class HttpsTests(SimpleTestCase):
+    @override_settings(
+        SECURE_SSL_REDIRECT=False,
+        CORS_ALLOWED_ORIGINS=["https://app.example.com"],
+        CORS_ALLOW_CREDENTIALS=True,
+    )
+    def test_credentialed_cors_preflight_allows_only_listed_origin(self):
+        url = reverse("auth-login")
+        for origin in ("https://app.example.com", "https://untrusted.example.com"):
+            with self.subTest(origin=origin):
+                response = self.client.options(
+                    url,
+                    secure=True,
+                    headers={
+                        "Origin": origin,
+                        "Access-Control-Request-Method": "POST",
+                        "Access-Control-Request-Headers": "content-type,x-csrftoken",
+                    },
+                )
+                if origin == "https://app.example.com":
+                    self.assertEqual(response["Access-Control-Allow-Origin"], origin)
+                    self.assertEqual(response["Access-Control-Allow-Credentials"], "true")
+                    self.assertIn("x-csrftoken", response["Access-Control-Allow-Headers"])
+                else:
+                    self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+                    self.assertNotIn("Access-Control-Allow-Credentials", response.headers)
+
+    @override_settings(SECURE_SSL_REDIRECT=False, SECURE_PROXY_SSL_HEADER=None, SECURE_HSTS_SECONDS=3600)
+    def test_edge_mode_ignores_forwarded_scheme(self):
+        response = self.client.get(reverse("auth-csrf"), headers={"X-Forwarded-Proto": "https"})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("Strict-Transport-Security", response.headers)
+
+    @override_settings(
+        SECURE_SSL_REDIRECT=True,
+        SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"),
+        SECURE_HSTS_SECONDS=3600,
+    )
+    def test_verified_proxy_scheme_prevents_redirect_loop(self):
+        url = reverse("auth-csrf")
+        response = self.client.get(url, headers={"X-Forwarded-Proto": "https"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Strict-Transport-Security"], "max-age=3600")
+        response = self.client.get(url, headers={"X-Forwarded-Proto": "http"})
+        self.assertEqual(response.status_code, 301)
+        self.assertEqual(response["Location"], f"https://testserver{url}")
 
 
 @override_settings(
@@ -59,6 +107,65 @@ class AuthenticationTests(TestCase):
         return User.objects.create_user(
             username=username, email=email.casefold(), first_name="Rahul Kumar", password=password, **kwargs
         )
+
+    @override_settings(CSRF_TRUSTED_ORIGINS=["https://app.example.com"])
+    def test_cookie_endpoints_reject_invalid_csrf_and_untrusted_origins(self):
+        headers = self.csrf_headers()
+        for url in (self.login_url, self.refresh_url, self.logout_url):
+            for csrf_headers in (
+                {},
+                {"X-CSRFToken": "invalid"},
+                {**headers, "Origin": "https://untrusted.example.com"},
+            ):
+                with self.subTest(url=url, headers=tuple(csrf_headers)):
+                    response = self.client.post(url, {}, format="json", secure=True, headers=csrf_headers)
+                    self.assertEqual(response.status_code, 403)
+
+    @override_settings(
+        AUTH_COOKIE_SECURE=True,
+        AUTH_COOKIE_SAMESITE="None",
+        AUTH_COOKIE_DOMAIN="api.example.com",
+        CSRF_COOKIE_SECURE=True,
+        CSRF_COOKIE_HTTPONLY=True,
+        CSRF_COOKIE_SAMESITE="None",
+        CSRF_TRUSTED_ORIGINS=["https://app.example.com"],
+    )
+    def test_https_login_and_logout_cookie_attributes(self):
+        user = self.create_user()
+        origin = {"Origin": "https://app.example.com"}
+        bootstrap = self.client.get(self.csrf_url, secure=True, headers=origin)
+        csrf = bootstrap.cookies["csrftoken"]
+        self.assertTrue(csrf["secure"])
+        self.assertTrue(csrf["httponly"])
+        self.assertEqual(csrf["samesite"], "None")
+        headers = {**origin, "X-CSRFToken": bootstrap.json()["csrfToken"]}
+        login = self.client.post(
+            self.login_url,
+            {"email": user.email, "password": "VeryStrongPassphrase!2026"},
+            format="json",
+            secure=True,
+            headers=headers,
+        )
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(set(login.json()), {"success", "message", "access", "user"})
+        self.assertIn("no-store", login["Cache-Control"])
+        logout = self.client.post(
+            self.logout_url,
+            {},
+            format="json",
+            secure=True,
+            headers={**headers, "Authorization": f"Bearer {login.json()['access']}"},
+        )
+        self.assertEqual(logout.status_code, 200)
+        issued, cleared = (response.cookies["maverick_refresh"] for response in (login, logout))
+        for cookie in (issued, cleared):
+            self.assertTrue(cookie["secure"])
+            self.assertTrue(cookie["httponly"])
+            self.assertEqual(cookie["samesite"], "None")
+            self.assertEqual(cookie["domain"], "api.example.com")
+            self.assertEqual(cookie["path"], "/api/v1/auth/")
+        self.assertEqual(int(issued["max-age"]), 7 * 24 * 60 * 60)
+        self.assertEqual(int(cleared["max-age"]), 0)
 
     def test_registration_hashes_password_and_returns_safe_user(self):
         response = self.register()

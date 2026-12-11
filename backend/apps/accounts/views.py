@@ -2,6 +2,7 @@ from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.exceptions import AuthenticationFailed, ValidationError
@@ -18,11 +19,13 @@ from .serializers import LoginSerializer, RegistrationSerializer, SafeUserSerial
 COOKIE_PATH = "/api/v1/auth/"
 
 
-def set_refresh_cookie(response, token):
+def set_refresh_cookie(response, token, *, max_age=None):
+    if max_age is None:
+        max_age = int(settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds())
     response.set_cookie(
         settings.AUTH_REFRESH_COOKIE_NAME,
         str(token),
-        max_age=int(settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds()),
+        max_age=max_age,
         path=COOKIE_PATH,
         domain=settings.AUTH_COOKIE_DOMAIN,
         secure=settings.AUTH_COOKIE_SECURE,
@@ -32,14 +35,10 @@ def set_refresh_cookie(response, token):
 
 
 def clear_refresh_cookie(response):
-    response.delete_cookie(
-        settings.AUTH_REFRESH_COOKIE_NAME,
-        path=COOKIE_PATH,
-        domain=settings.AUTH_COOKIE_DOMAIN,
-        samesite=settings.AUTH_COOKIE_SAMESITE,
-    )
+    set_refresh_cookie(response, "", max_age=0)
 
 
+@method_decorator(never_cache, name="dispatch")
 class AuthAPIView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -131,7 +130,7 @@ class RefreshView(AuthAPIView):
         return response
 
 
-@method_decorator(csrf_protect, name="dispatch")
+@method_decorator([never_cache, csrf_protect], name="dispatch")
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -152,6 +151,7 @@ class LogoutView(APIView):
         return response
 
 
+@method_decorator(never_cache, name="dispatch")
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
 

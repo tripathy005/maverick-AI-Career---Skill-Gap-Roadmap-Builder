@@ -19,14 +19,16 @@ CORS allows only configured `DJANGO_CORS_ALLOWED_ORIGINS` and permits credential
 
 All paths are under `/api/v1/auth/`.
 
-| Method and path | Behavior |
-| --- | --- |
-| `POST register/` | Creates an account; accepts `full_name`, `email`, `password`, `confirm_password`; responds 201 with safe user fields. |
-| `POST login/` | Requires CSRF; accepts email and password; returns access token and safe user fields, and sets the refresh cookie. Invalid credentials use a generic 401. |
-| `POST token/refresh/` | Requires CSRF and refresh cookie; returns a new access token and rotates the cookie. |
-| `POST logout/` | Requires access JWT, CSRF, and optionally the refresh cookie; blacklists the refresh token and clears the cookie. |
-| `GET me/` | Requires access JWT; returns only ID, full name, email, and active status. |
-| `GET csrf/` | Public CSRF bootstrap; returns a CSRF token and sets Django's CSRF cookie. |
+| Method and path | JSON body | Required credentials and headers | Success and cookies | Common errors |
+| --- | --- | --- | --- | --- |
+| `GET csrf/` | — | Public | 200 `{csrfToken}`, sets `csrftoken` | 405 for unsupported methods |
+| `POST register/` | `full_name`, `email`, `password`, `confirm_password` | Public, `Content-Type: application/json` | 201 `{success, message, user}` | 400 invalid or duplicate account, 429 rate limit |
+| `POST login/` | `email`, `password` | `Content-Type: application/json`, `X-CSRFToken`, `csrftoken` cookie | 200 `{success, message, access, user}`, sets `maverick_refresh` | 400 invalid fields, 401 invalid credentials, 403 CSRF, 429 rate limit |
+| `POST token/refresh/` | — | `X-CSRFToken`, `csrftoken` and `maverick_refresh` cookies | 200 `{success, message, access}`, rotates `maverick_refresh` | 401 missing or invalid refresh cookie, 403 CSRF, 429 rate limit. Invalid refresh cookies are cleared. |
+| `POST logout/` | — | `Authorization: Bearer <access>`, `X-CSRFToken`, `csrftoken` cookie. Send `maverick_refresh` if present. | 200 `{success, message}`, clears `maverick_refresh` and blacklists a valid refresh token belonging to the authenticated user | 401 missing or invalid access token, 403 CSRF, 429 rate limit |
+| `GET me/` | — | `Authorization: Bearer <access>` | 200 `{success, user}` | 401 missing or invalid access token, 429 rate limit |
+
+`user` contains `id`, `full_name`, `email`, and `is_active`. For example, invalid login credentials return `{"success":false,"message":"Invalid email or password."}`. Validation errors include an `errors` object keyed by field. CSRF rejections return 403 with `{"success":false,"message":"CSRF verification failed."}`. Authentication responses handled by the API views specify `Cache-Control: no-store`.
 
 Example login request:
 
@@ -35,7 +37,7 @@ POST /api/v1/auth/login/
 Content-Type: application/json
 X-CSRFToken: <bootstrap-token>
 
-{"email":"student@example.com","password":"..."}
+{"email":"student@example.com","password":"<password>"}
 ```
 
 Example login response (the refresh value is only in the Set-Cookie header):
@@ -59,7 +61,36 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-Production deployment must set `DJANGO_SETTINGS_MODULE=config.settings.production`, strong Django and JWT keys, explicit hosts, CORS origins, CSRF trusted origins, and secure cookie settings. Run migrations as a deployment step. Add edge-level rate limiting for distributed abuse; DRF throttles are application-level baseline protection.
+## Render production setup
+
+| Environment variable | Production value or example |
+| --- | --- |
+| `DJANGO_SETTINGS_MODULE` | `config.settings.production` |
+| `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY` | Two separate random secrets. Use 64 or more characters for each. |
+| `DJANGO_ALLOWED_HOSTS` | API hostnames, for example `api.example.com` |
+| `DJANGO_CORS_ALLOWED_ORIGINS`, `DJANGO_CSRF_TRUSTED_ORIGINS` | Explicit HTTPS frontend origins, for example `https://app.example.com` |
+| `DATABASE_URL` | Neon PostgreSQL connection URL with TLS, for example `postgresql://USER:PASSWORD@DB/NAME?sslmode=verify-full` with the client configured for its trusted CA roots. |
+| `AUTH_COOKIE_SAMESITE`, `CSRF_COOKIE_SAMESITE` | Default `None` for cross-site deployments. Use `Lax` where frontend and API use HTTPS subdomains of the same site. |
+| `AUTH_COOKIE_DOMAIN`, `CSRF_COOKIE_DOMAIN` | Leave empty for API-host-only cookies. Production forces `Secure` for the refresh, CSRF, and Django session cookies. |
+| `DJANGO_TRUST_X_FORWARDED_PROTO`, `DJANGO_SECURE_SSL_REDIRECT` | Default `False` for both on Render. |
+| `DJANGO_HSTS_SECONDS` | Default `0`. Configure Django HSTS only after HTTPS and Django's secure-request detection are verified. |
+
+[Render's public edge](https://render.com/docs/web-services) redirects public HTTP requests and terminates HTTPS, then forwards HTTP to Django. Use the public HTTPS URL for all auth requests, and keep the backend listener behind the trusted edge. Exclude direct/private HTTP access to the API from the deployment arrangement.
+
+Enable `DJANGO_TRUST_X_FORWARDED_PROTO` only after confirming at the actual ingress that the trusted proxy strips incoming values, including duplicates and comma-separated values, writes the real scheme, and cannot be bypassed. Keep Django redirects off when the edge already handles them. For deployments using app-side redirects, verify Django detects an HTTPS request before enabling them. If using Django HSTS, start with a short max-age and verify the header over public HTTPS before increasing it. Subdomain coverage and preloading are disabled. If the edge supplies HSTS, verify its public response header. See [Django's proxy settings](https://docs.djangoproject.com/en/5.2/ref/settings/#secure-proxy-ssl-header).
+
+Run `python manage.py migrate` as a deployment step. From a staging deployment, check that public HTTP redirects and HTTPS returns a response without a loop. Verify the HTTPS cookie attributes, trusted-origin login and refresh, untrusted-origin rejection, logout, and cookie behavior in supported browsers. Application throttles use the Django cache and are baseline protection against abuse. Apply deployment-level rate limits where available.
+
+## React, Axios, and Postman
+
+Use an HTTPS API base URL. HTTPS encrypts the request and response in transit between the client and the edge. TLS decrypts the response before Axios and Postman display the JSON.
+
+1. Call `GET /api/v1/auth/csrf/` with Axios `withCredentials: true` and read `response.data.csrfToken`.
+2. Post email and password to `/api/v1/auth/login/` with `withCredentials: true` and `X-CSRFToken: <csrfToken>`.
+3. Keep the returned access token in memory and send it as `Authorization: Bearer <access>` to `me/` and `logout/`.
+4. Enable `withCredentials: true` and send `X-CSRFToken` on refresh and logout. Coordinate refreshes so only one request rotates the cookie at a time. If Vercel and Render domains are treated as third-party by the browser, use same-site HTTPS custom domains such as `app.example.com` and `api.example.com`, or verify an approved deployment arrangement that supplies equivalent cookie behavior.
+
+In Postman, use the same HTTPS API hostname for every request and leave certificate verification enabled. Keep the cookie jar enabled and inspect cookies and response headers locally. Copy the JSON `csrfToken` into the `X-CSRFToken` header for the applicable POST requests.
 
 ## Security review snapshot
 
