@@ -16,7 +16,21 @@ if not ALLOWED_HOSTS or not CORS_ALLOWED_ORIGINS or not CSRF_TRUSTED_ORIGINS:
         "Production requires explicit hosts, CORS origins, and CSRF origins."
     )
 
-SECURE_SSL_REDIRECT = True
+def env_flag(name):
+    value = os.environ.get(name, "false").strip().lower()
+    if value not in {"true", "false"}:
+        raise ImproperlyConfigured(f"{name} must be true or false.")
+    return value == "true"
+
+
+# Render redirects at the public edge. Enable Django redirects only when
+# Django can identify HTTPS, either directly or through a verified proxy.
+SECURE_SSL_REDIRECT = env_flag("DJANGO_SECURE_SSL_REDIRECT")
+SECURE_PROXY_SSL_HEADER = (
+    ("HTTP_X_FORWARDED_PROTO", "https")
+    if env_flag("DJANGO_TRUST_X_FORWARDED_PROTO")
+    else None
+)
 SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
