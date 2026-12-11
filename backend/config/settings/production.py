@@ -11,6 +11,10 @@ DEBUG = False
 ALLOWED_HOSTS = allowed_hosts()
 CORS_ALLOWED_ORIGINS = allowed_origins("DJANGO_CORS_ALLOWED_ORIGINS", https_only=True)
 CSRF_TRUSTED_ORIGINS = allowed_origins("DJANGO_CSRF_TRUSTED_ORIGINS", https_only=True)
+frontend_origins = allowed_origins("FRONTEND_BASE_URL", https_only=True)
+if len(frontend_origins) > 1 or (EMAIL_HOST_USER and EMAIL_HOST_PASSWORD and not frontend_origins):
+    raise ImproperlyConfigured("Password recovery email requires a single HTTPS FRONTEND_BASE_URL.")
+FRONTEND_BASE_URL = frontend_origins[0] if frontend_origins else ""
 if not ALLOWED_HOSTS or not CORS_ALLOWED_ORIGINS or not CSRF_TRUSTED_ORIGINS:
     raise ImproperlyConfigured(
         "Production requires explicit hosts, CORS origins, and CSRF origins."
