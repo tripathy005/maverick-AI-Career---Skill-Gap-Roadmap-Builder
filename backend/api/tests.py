@@ -42,7 +42,7 @@ class HealthTests(SimpleTestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response["Access-Control-Allow-Origin"], origin)
                 self.assertIn("origin", response["Vary"].lower())
-                self.assertNotIn("Access-Control-Allow-Credentials", response.headers)
+                self.assertEqual(response["Access-Control-Allow-Credentials"], "true")
 
     @override_settings(CORS_ALLOWED_ORIGINS=["http://localhost:5173"])
     def test_unapproved_origin_receives_no_cors_permission(self):
@@ -67,4 +67,4 @@ class HealthTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Access-Control-Allow-Origin"], "http://localhost:5173")
         self.assertIn("GET", response["Access-Control-Allow-Methods"].split(", "))
-        self.assertNotIn("Access-Control-Allow-Credentials", response.headers)
+        self.assertEqual(response["Access-Control-Allow-Credentials"], "true")
