@@ -20,7 +20,7 @@ export default function Footer() {
           <a href="#how-it-works">
             How It Works <ArrowUpRight aria-hidden="true" />
           </a>
-          <a href="#auth-pending">
+          <a href="/login">
             Login <ArrowUpRight aria-hidden="true" />
           </a>
         </div>

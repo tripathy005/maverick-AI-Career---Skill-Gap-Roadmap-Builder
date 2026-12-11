@@ -50,16 +50,10 @@ export default function Navbar() {
             ))}
           </div>
           <div className="nav-actions">
-            <a
-              className="button button--secondary button--small"
-              href="#auth-pending"
-            >
+            <a className="button button--secondary button--small" href="/login">
               Login
             </a>
-            <a
-              className="button button--primary button--small"
-              href="#auth-pending"
-            >
+            <a className="button button--primary button--small" href="/signup">
               Get Started
             </a>
           </div>

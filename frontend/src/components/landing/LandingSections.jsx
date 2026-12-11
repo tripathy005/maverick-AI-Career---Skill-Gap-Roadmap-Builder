@@ -109,7 +109,7 @@ export function HeroSection() {
             prepare for your dream job with {BRANDING.name}.
           </p>
           <div className="hero-actions">
-            <a className="button button--primary" href="#auth-pending">
+            <a className="button button--primary" href="/signup">
               Get Started <ArrowRight aria-hidden="true" />
             </a>
             <a className="button button--secondary" href="#features">
@@ -310,19 +310,19 @@ export function BenefitsSection() {
 
 export function CTASection() {
   return (
-    <section id="auth-pending" className="cta-section">
+    <section className="cta-section">
       <div className="page-container cta-inner">
         <div>
           <p className="eyebrow">Your next chapter starts here</p>
           <h2>Ready to shape your career with more clarity?</h2>
           <p>
-            Account creation and login will be available when the authentication
-            experience is finalized.
+            Start your learning journey when account creation is connected to
+            the backend.
           </p>
         </div>
-        <span className="button button--light" aria-disabled="true">
+        <a className="button button--light" href="/signup">
           Get Started <ArrowRight aria-hidden="true" />
-        </span>
+        </a>
       </div>
     </section>
   )
