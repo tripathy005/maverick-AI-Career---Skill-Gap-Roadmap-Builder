@@ -1,0 +1,82 @@
+import { useMemo, useState } from 'react'
+
+export const jobFilterDefaults = {
+  query: '',
+  type: 'All Types',
+  arrangement: 'All Arrangements',
+  experience: 'All Experience',
+  domain: 'All Domains',
+  location: 'All Locations',
+  sort: 'Recommended',
+}
+
+export function useJobFilters(records) {
+  const [filters, setFilters] = useState(jobFilterDefaults)
+  const [category, setCategory] = useState('All Opportunities')
+  const filteredJobs = useMemo(
+    () =>
+      records
+        .filter((job) => {
+          const query = filters.query.trim().toLowerCase()
+          const searchable = [
+            job.title,
+            job.company,
+            job.location,
+            job.domain,
+            ...job.skills,
+          ]
+            .join(' ')
+            .toLowerCase()
+          return (
+            (!query || searchable.includes(query)) &&
+            (category === 'All Opportunities' ||
+              (category === 'Recommended for You'
+                ? job.match !== null
+                : category === 'Saved Opportunities'
+                  ? job.saved
+                  : category === 'Full-time Jobs'
+                    ? job.type === 'Full-time'
+                    : category === 'Internships'
+                      ? job.type === 'Internship'
+                      : job.type === 'Part-time')) &&
+            (filters.type === 'All Types' || job.type === filters.type) &&
+            (filters.arrangement === 'All Arrangements' ||
+              job.arrangement === filters.arrangement) &&
+            (filters.experience === 'All Experience' ||
+              job.experience === filters.experience) &&
+            (filters.domain === 'All Domains' ||
+              job.domain === filters.domain) &&
+            (filters.location === 'All Locations' ||
+              job.location === filters.location)
+          )
+        })
+        .sort((a, b) =>
+          filters.sort === 'Job Title A–Z'
+            ? a.title.localeCompare(b.title)
+            : filters.sort === 'Highest Skill Match'
+              ? (b.match || -1) - (a.match || -1)
+              : 0,
+        ),
+    [category, filters, records],
+  )
+  function updateFilter(key, value) {
+    setFilters((current) => ({ ...current, [key]: value }))
+  }
+  function clearFilters() {
+    setFilters(jobFilterDefaults)
+    setCategory('All Opportunities')
+  }
+  const activeFilterCount =
+    Object.entries(filters).filter(
+      ([key, value]) => key !== 'sort' && value !== jobFilterDefaults[key],
+    ).length + (category !== 'All Opportunities' ? 1 : 0)
+  return {
+    filters,
+    category,
+    filteredJobs,
+    activeFilterCount,
+    updateFilter,
+    setCategory,
+    clearFilters,
+  }
+}

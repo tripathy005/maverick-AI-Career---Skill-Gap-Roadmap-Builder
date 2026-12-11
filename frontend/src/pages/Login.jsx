@@ -1,30 +1,51 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import AuthLayout from '../components/auth/AuthLayout.jsx'
 import AuthStatusMessage from '../components/auth/AuthStatusMessage.jsx'
 import FormInput from '../components/auth/FormInput.jsx'
 import LoadingButton from '../components/auth/LoadingButton.jsx'
 import PasswordInput from '../components/auth/PasswordInput.jsx'
 import { validateEmail } from '../utils/authValidation.js'
-import { useState } from 'react'
+import { getAuthErrorMessage, getFieldError } from '../utils/apiErrors.js'
+import { useAuth } from '../hooks/useAuth.js'
 
 export default function Login() {
+  const { login } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
   const [values, setValues] = useState({ email: '', password: '' })
   const [errors, setErrors] = useState({})
   const [status, setStatus] = useState('')
+  const [loading, setLoading] = useState(false)
 
   function update(field, value) {
     setValues((current) => ({ ...current, [field]: value }))
     setErrors((current) => ({ ...current, [field]: '' }))
     setStatus('')
   }
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     const nextErrors = {
       email: validateEmail(values.email),
       password: values.password ? '' : 'Password is required.',
     }
     setErrors(nextErrors)
-    if (!nextErrors.email && !nextErrors.password) setStatus('preview')
+    if (nextErrors.email || nextErrors.password) return
+    setLoading(true)
+    setStatus('')
+    try {
+      await login({ email: values.email.trim(), password: values.password })
+      navigate('/dashboard', { replace: true })
+    } catch (error) {
+      setErrors({
+        email: getFieldError(error, 'email'),
+        password: getFieldError(error, 'password'),
+      })
+      setStatus(getAuthErrorMessage(error))
+    } finally {
+      setValues((current) => ({ ...current, password: '' }))
+      setLoading(false)
+    }
   }
 
   return (
@@ -33,10 +54,9 @@ export default function Login() {
       description="Sign in to continue building your career roadmap."
     >
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
-        {status === 'preview' && (
-          <AuthStatusMessage>
-            Preview only: sign-in will be connected after the backend
-            authentication contract is finalized.
+        {(status || location.state?.message) && (
+          <AuthStatusMessage type={status ? 'error' : 'success'}>
+            {status || location.state.message}
           </AuthStatusMessage>
         )}
         <FormInput
@@ -61,7 +81,9 @@ export default function Login() {
         <div className="auth-form-row">
           <Link to="/forgot-password">Forgot Password?</Link>
         </div>
-        <LoadingButton type="submit">Sign In</LoadingButton>
+        <LoadingButton type="submit" loading={loading}>
+          Sign In
+        </LoadingButton>
         <p className="auth-switch">
           Don’t have an account? <Link to="/signup">Sign Up</Link>
         </p>

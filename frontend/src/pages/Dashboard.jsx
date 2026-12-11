@@ -1,11 +1,13 @@
+import { useEffect, useState } from 'react'
 import {
   BarChart3,
   BookOpen,
   BriefcaseBusiness,
   FileText,
-  Target,
   UserRound,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../hooks/useAuth.js'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import {
   AssessmentsTable,
@@ -24,56 +26,55 @@ import {
   StatCard,
   WeeklyAssessmentCard,
 } from '../components/portal/DashboardComponents.jsx'
-import {
-  demoAssessments,
-  demoLearning,
-  demoPerformance,
-  demoRoadmap,
-  demoSkillGaps,
-  demoStats,
-  demoStudent,
-} from '../mocks/dashboard.js'
 import { getPreviewState } from '../mocks/previewStates.js'
 
-function DashboardContent({ state }) {
-  if (state === 'loading') return <LoadingSkeleton />
+function DashboardContent({ state, data, studentName }) {
+  if (state === 'loading' || (state === 'existing' && !data))
+    return <LoadingSkeleton />
   if (state === 'error')
     return <ErrorState onRetry={() => window.location.reload()} />
-  if (state === 'new') return <NewStudentState />
+  if (state === 'new') return <NewStudentState studentName={studentName} />
   if (state === 'empty')
     return (
       <SectionCard title="Your learning workspace" eyebrow="Empty state">
         <EmptyState
           title="Your dashboard will grow with you"
-          description="Complete your profile and choose a career goal to start building a personalized learning experience."
+          description="Career profile data is not available yet. Complete onboarding to start building your personalized learning experience."
           action={
-            <button
-              type="button"
+            <a
               className="button button--primary button--small"
-              disabled
+              href="/onboarding"
             >
-              Complete Profile
-            </button>
+              Complete Student Onboarding
+            </a>
           }
         />
       </SectionCard>
     )
 
+  const {
+    demoStudent,
+    demoStats,
+    demoPerformance,
+    demoSkillGaps,
+    demoRoadmap,
+    demoLearning,
+    demoAssessments,
+  } = data
   return (
     <>
       <PageHeader
-        eyebrow="Good morning, Aarav"
+        eyebrow="Development preview"
         title="Your career development dashboard"
-        description="Here is a clear view of your progress toward becoming a Full Stack Developer."
+        description={`Illustrative dashboard for the ${demoStudent.role} example role.`}
         action={
           <div className="header-actions">
-            <button
-              type="button"
+            <Link
               className="button button--primary button--small"
-              disabled
+              to="/learning"
             >
               Continue Learning
-            </button>
+            </Link>
             <button
               type="button"
               className="button button--secondary button--small"
@@ -85,26 +86,28 @@ function DashboardContent({ state }) {
         }
       />
       <div className="demo-banner">
-        <span>Demo data</span> All metrics and student information on this page
-        are illustrative previews until backend services are connected.
+        <span>Development preview</span> This view uses fictional analytics for
+        demonstration only. It is not the authenticated student&apos;s profile,
+        assessment result or roadmap.
       </div>
       <section className="welcome-card">
         <div>
-          <p className="eyebrow">Current career goal</p>
+          <p className="eyebrow">Example target role</p>
           <h2>{demoStudent.role}</h2>
-          <p>
-            Keep building practical skills and take the next useful step in your
-            roadmap.
-          </p>
+          <p>Illustrative progress toward a sample career goal.</p>
         </div>
         <div className="welcome-progress">
-          <ProgressBar value={45} label="Roadmap progress" tone="orange" />
-          <small>8 of 18 milestones in this illustrative roadmap</small>
+          <ProgressBar
+            value={33}
+            label="Illustrative roadmap progress"
+            tone="orange"
+          />
+          <small>2 completed · 1 in progress across 8 example milestones</small>
         </div>
       </section>
       <section
         className="stats-grid"
-        aria-label="Dashboard overview statistics"
+        aria-label="Illustrative dashboard overview statistics"
       >
         {demoStats.map((stat) => (
           <StatCard key={stat.label} stat={stat} />
@@ -119,12 +122,12 @@ function DashboardContent({ state }) {
         </SectionCard>
         <SectionCard
           title="Career readiness overview"
-          eyebrow="A directional summary"
+          eyebrow="Not an authoritative score"
         >
           <div className="readiness-score">
             <div>
               <strong>64%</strong>
-              <span>illustrative readiness</span>
+              <span>illustrative only</span>
             </div>
             <ProgressBar value={64} label="" />
           </div>
@@ -133,49 +136,56 @@ function DashboardContent({ state }) {
               <span className="readiness-check">✓</span>
               <div>
                 <strong>8 skills demonstrated</strong>
-                <small>of 15 target skills</small>
+                <small>illustrative example of 15 target skills</small>
               </div>
             </li>
             <li>
               <span className="readiness-check readiness-check--orange">→</span>
               <div>
                 <strong>7 skill gaps remaining</strong>
-                <small>Focus on REST APIs next</small>
+                <small>Illustrative next focus: REST APIs</small>
               </div>
             </li>
             <li>
               <span className="readiness-check">→</span>
               <div>
                 <strong>Suggested next action</strong>
-                <small>Continue React Development</small>
+                <small>Continue the example React milestone</small>
               </div>
             </li>
           </ul>
-          <button type="button" className="text-action" disabled>
+          <Link to="/jobs" className="text-action">
             Explore Jobs <BriefcaseBusiness aria-hidden="true" />
-          </button>
+          </Link>
         </SectionCard>
       </div>
       <SectionCard
         title="Skill gap analysis"
-        eyebrow="Against your target role"
+        eyebrow="Illustrative assessment comparison"
         action={
-          <span className="card-note">Current vs target proficiency</span>
+          <span className="card-note">
+            Self-reported onboarding skills are not used as verified proficiency
+          </span>
         }
       >
         <SkillGapList skills={demoSkillGaps} />
       </SectionCard>
       <SectionCard
         title="Personalized career roadmap"
-        eyebrow="Your learning path"
-        action={<span className="card-note">8 milestones · illustrative</span>}
+        eyebrow="Illustrative learning path"
+        action={<span className="card-note">8 example milestones</span>}
       >
         <RoadmapTimeline milestones={demoRoadmap} />
       </SectionCard>
       <div className="dashboard-two-column">
         <SectionCard
           title="Recommended learning"
-          eyebrow="Based on your current focus"
+          eyebrow="Illustrative recommendations"
+          action={
+            <Link className="text-action" to="/learning">
+              Open Learning Hub <span aria-hidden="true">→</span>
+            </Link>
+          }
         >
           <div className="learning-grid">
             {demoLearning.map((resource) => (
@@ -183,43 +193,52 @@ function DashboardContent({ state }) {
             ))}
           </div>
           <p className="section-footnote">
-            External links will be enabled after learning resource integration.
+            These are sample records. External links will be enabled after
+            learning resource integration.
           </p>
         </SectionCard>
         <WeeklyAssessmentCard />
       </div>
       <SectionCard
         title="Recent assessments & assignments"
-        eyebrow="Your activity"
+        eyebrow="Illustrative activity"
       >
         <AssessmentsTable assessments={demoAssessments} />
       </SectionCard>
-      <SectionCard title="Quick actions" eyebrow="Keep moving forward">
+      <SectionCard title="Quick actions" eyebrow="Available destinations">
         <div className="quick-actions-grid">
           <QuickActionCard
             icon={BookOpen}
             title="Continue Learning"
-            description="Resume your current roadmap milestone."
+            description="Resume a roadmap milestone."
+            available
+            to="/learning"
           />
           <QuickActionCard
             icon={BarChart3}
             title="Take Assessment"
-            description="Check your progress against a skill."
+            description="Check progress against a skill."
+            available
+            to="/assessments"
           />
           <QuickActionCard
             icon={BriefcaseBusiness}
             title="Explore Jobs"
-            description="Discover roles aligned with your goals."
+            description="Discover aligned opportunities."
+            available
+            to="/jobs"
           />
           <QuickActionCard
             icon={FileText}
             title="Analyze Resume"
-            description="Get ready for future applications."
+            description="Prepare for future applications."
+            available
+            to="/resume"
           />
           <QuickActionCard
             icon={UserRound}
             title="Update Profile"
-            description="Keep your career context current."
+            description="Keep career context current."
           />
         </div>
       </SectionCard>
@@ -228,10 +247,47 @@ function DashboardContent({ state }) {
 }
 
 export default function Dashboard() {
+  const { user } = useAuth()
   const state = getPreviewState()
+  const [data, setData] = useState(null)
+
+  useEffect(() => {
+    if (!import.meta.env.DEV || state !== 'existing') return undefined
+    let active = true
+    const demoModulePath = '/src/mocks/' + 'dashboard.js'
+    import(/* @vite-ignore */ demoModulePath)
+      .then((module) => {
+        if (active) setData(module)
+      })
+      .catch(() => {
+        if (active) setData({ error: true })
+      })
+    return () => {
+      active = false
+    }
+  }, [state])
+
+  const identity = {
+    name: user?.full_name || 'Student',
+    initials: (user?.full_name || 'Student')
+      .split(' ')
+      .map((part) => part[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase(),
+  }
+  const contentState = data?.error ? 'error' : state
   return (
-    <StudentLayout title="Dashboard" student={demoStudent} pageState={state}>
-      <DashboardContent state={state} />
+    <StudentLayout
+      title="Dashboard"
+      student={identity}
+      pageState={contentState}
+    >
+      <DashboardContent
+        state={contentState}
+        data={data}
+        studentName={identity.name}
+      />
     </StudentLayout>
   )
 }

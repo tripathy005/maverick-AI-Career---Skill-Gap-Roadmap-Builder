@@ -17,6 +17,7 @@ import {
   Target,
   TrendingUp,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 const icons = {
   assessment: BarChart3,
@@ -178,31 +179,40 @@ export function SkillGapList({ skills }) {
     <div className="skill-list">
       {skills.map((skill) => (
         <article className="skill-row" key={skill.name}>
-          <div className="skill-row-top">
-            <div>
-              <strong>{skill.name}</strong>
-              <span>{skill.gap}</span>
-            </div>
-            <small>
-              Current {skill.current}% · Target {skill.target}%
-            </small>
-          </div>
-          <div className="skill-track">
-            <span
-              className="skill-target"
-              style={{ width: `${skill.target}%` }}
-            />
-            <span
-              className={`skill-current skill-current--${skill.tone}`}
-              style={{ width: `${skill.current}%` }}
-            />
-          </div>
-          <div className="skill-row-bottom">
-            <span>Demonstrated proficiency</span>
-            <button type="button" className="text-action" disabled>
-              {skill.action} <ArrowRight aria-hidden="true" />
-            </button>
-          </div>
+          {(() => {
+            const gap = Math.max(skill.target - skill.current, 0)
+            return (
+              <>
+                <div className="skill-row-top">
+                  <div>
+                    <strong>{skill.name}</strong>
+                    <span>
+                      {gap === 0 ? 'On target' : `${gap}% remaining gap`}
+                    </span>
+                  </div>
+                  <small>
+                    Current {skill.current}% · Target {skill.target}%
+                  </small>
+                </div>
+                <div className="skill-track">
+                  <span
+                    className="skill-target"
+                    style={{ width: `${skill.target}%` }}
+                  />
+                  <span
+                    className={`skill-current skill-current--${skill.tone}`}
+                    style={{ width: `${skill.current}%` }}
+                  />
+                </div>
+                <div className="skill-row-bottom">
+                  <span>Demonstrated proficiency</span>
+                  <button type="button" className="text-action" disabled>
+                    {skill.action} <ArrowRight aria-hidden="true" />
+                  </button>
+                </div>
+              </>
+            )
+          })()}
         </article>
       ))}
     </div>
@@ -334,13 +344,12 @@ export function WeeklyAssessmentCard() {
           <p>Next scheduled check-in · 15 Dec 2026</p>
           <small>Previous illustrative score: 74%</small>
         </div>
-        <button
-          type="button"
+        <Link
           className="button button--secondary button--small"
-          disabled
+          to="/assessments"
         >
           View Assessment
-        </button>
+        </Link>
       </div>
       <p className="demo-disclaimer">
         <Info aria-hidden="true" /> Availability and scheduling are controlled
@@ -355,11 +364,10 @@ export function QuickActionCard({
   title,
   description,
   available = false,
+  to,
 }) {
-  return (
-    <article
-      className={`quick-action ${!available ? 'quick-action--disabled' : ''}`}
-    >
+  const content = (
+    <>
       <span>
         <Icon aria-hidden="true" />
       </span>
@@ -372,6 +380,22 @@ export function QuickActionCard({
       ) : (
         <LockKeyhole aria-hidden="true" />
       )}
+    </>
+  )
+
+  if (to) {
+    return (
+      <Link className="quick-action" to={to}>
+        {content}
+      </Link>
+    )
+  }
+
+  return (
+    <article
+      className={`quick-action ${!available ? 'quick-action--disabled' : ''}`}
+    >
+      {content}
     </article>
   )
 }
@@ -424,29 +448,25 @@ export function ErrorState({ onRetry }) {
   )
 }
 
-export function NewStudentState() {
+export function NewStudentState({ studentName = 'there' }) {
   return (
     <div className="new-student-state">
       <div>
         <span className="new-student-icon">
           <GraduationCap aria-hidden="true" />
         </span>
-        <p className="eyebrow">New student preview</p>
+        <p className="eyebrow">Career profile not available yet</p>
         <h2>Your career roadmap starts here.</h2>
         <p>
-          Choose a direction and take your first assessment to turn your goals
-          into a focused learning plan.
+          Welcome, {studentName}. Choose a direction and complete onboarding to
+          prepare a focused learning plan. No assessment results or roadmap have
+          been generated yet.
         </p>
       </div>
       <div className="new-student-actions">
-        <button
-          type="button"
-          className="button button--primary"
-          disabled
-          title="Profile will be available in a future phase"
-        >
-          Complete Profile
-        </button>
+        <Link className="button button--primary" to="/onboarding">
+          Complete Student Onboarding
+        </Link>
         <button
           type="button"
           className="button button--secondary"
