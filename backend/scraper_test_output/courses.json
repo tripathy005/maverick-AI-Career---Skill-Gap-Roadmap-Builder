@@ -1,0 +1,400 @@
+﻿[
+    {
+        "title":  "IBM Full Stack Software Developer Professional Certificate",
+        "websiteTitle":  "Coursera",
+        "url":  "https://www.coursera.org/professional-certificates/ibm-full-stack-cloud-developer",
+        "displayedUrl":  "https://www.coursera.org › ... › Cloud Computing",
+        "description":  "Develop with front-end development languages and tools. Python, Django, etc. 6•14 hours Python for Data Science \u0026 AI: Hands-On",
+        "emphasizedKeywords":  [
+                                   "Python for Data Science \u0026 AI"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  2
+    },
+    {
+        "title":  "Meta Back-End Developer Professional Certificate",
+        "websiteTitle":  "Coursera",
+        "url":  "https://www.coursera.org/professional-certificates/meta-back-end-developer",
+        "displayedUrl":  "https://www.coursera.org › professional-certificates › m...",
+        "description":  "Full-Stack Web Development. In this program, you\u0027ll learn: Python Syntax—the most popular choice for machine learning, data science and artificial intelligence ...",
+        "emphasizedKeywords":  [
+                                   "Python Syntax"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  7
+    },
+    {
+        "title":  "Meta Full Stack Developer: Front-End \u0026 Back- ...",
+        "websiteTitle":  "Coursera",
+        "url":  "https://www.coursera.org/professional-certificates/meta-full-stack-developer",
+        "displayedUrl":  "https://www.coursera.org › professional-certificates › m...",
+        "description":  "Through this program, you\u0027ll gain hands-on experience with core full-stack web development technologies including Python, Javascript, HTML, CSS, React, ...Read more",
+        "emphasizedKeywords":  [
+                                   "Python"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  1
+    },
+    {
+        "title":  "Microsoft Full-Stack Developer Professional Certificate",
+        "websiteTitle":  "Coursera",
+        "url":  "https://www.coursera.org/professional-certificates/microsoft-full-stack-developer",
+        "displayedUrl":  "https://www.coursera.org › professional-certificates › m...",
+        "description":  "This comprehensive program includes twelve courses that will equip you with the essential skills needed to excel in roles such as Full-Stack Developer, Web  ...",
+        "emphasizedKeywords":  [
+                                   "twelve courses"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  4
+    },
+    {
+        "title":  "Microsoft Python Development Professional Certificate",
+        "websiteTitle":  "Coursera",
+        "url":  "https://www.coursera.org/professional-certificates/microsoft-python-developer",
+        "displayedUrl":  "https://www.coursera.org › ... › Design and Product",
+        "description":  "Professional Certificate - 6 course series · Python Programming Fundamentals · Data Analysis and Visualization with Python · Automation and Scripting with Python.Read more",
+        "emphasizedKeywords":  [
+                                   "Python Programming Fundamentals"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  6
+    },
+    {
+        "title":  "Fullstack Development Specialization",
+        "websiteTitle":  "Coursera",
+        "url":  "https://www.coursera.org/specializations/fullstack-development",
+        "displayedUrl":  "https://www.coursera.org › specializations › fullstack-de...",
+        "description":  "This Specialization teaches you how to build full-stack web applications using HTML, CSS, JavaScript, React, Node.js, SQL, and Next.js.Read more",
+        "emphasizedKeywords":  [
+                                   "how to build full-stack web applications"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  8
+    },
+    {
+        "title":  "Python for Everybody Specialization",
+        "websiteTitle":  "Coursera",
+        "url":  "https://www.coursera.org/specializations/python",
+        "displayedUrl":  "https://www.coursera.org › ... › Software Development",
+        "description":  "Offered by University of Michigan. Learn to Program and Analyze Data with Python. Develop programs to gather, clean, analyze, and visualize .",
+        "emphasizedKeywords":  [
+                                   "Learn to Program and Analyze Data with Python"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  10
+    },
+    {
+        "title":  "Certified Full-Stack Developer Curriculum",
+        "websiteTitle":  "freeCodeCamp",
+        "url":  "https://www.freecodecamp.org/learn/full-stack-developer-v9",
+        "displayedUrl":  "https://www.freecodecamp.org › learn › full-stack-deve...",
+        "description":  "Requirements · Courses · Recommended curriculum: · Try the coding challenge of the day: · Learn English for Developers: · Learn Professional Spanish: · Learn ...Read more",
+        "emphasizedKeywords":  [
+                                   "Courses"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  1
+    },
+    {
+        "title":  "Python Certification | freeCodeCamp.org",
+        "websiteTitle":  "freeCodeCamp",
+        "url":  "https://www.freecodecamp.org/learn/python-v9",
+        "displayedUrl":  "https://www.freecodecamp.org › learn › python-v9",
+        "description":  "This course teaches you the fundamentals of Python programming. To earn ... Certified Full-Stack Developer Curriculum. Try the coding challenge of the ...Read more",
+        "emphasizedKeywords":  [
+                                   "course",
+                                   "Python",
+                                   "Full",
+                                   "Stack Developer"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  7
+    },
+    {
+        "title":  "Scientific Computing with Python",
+        "websiteTitle":  "freeCodeCamp",
+        "url":  "https://www.freecodecamp.org/learn/scientific-computing-with-python",
+        "displayedUrl":  "https://www.freecodecamp.org › learn › scientific-comp...",
+        "description":  "Python is a powerful and popular programming language widely used for data science, data visualization, web development, game development, machine learning and ...Read more",
+        "emphasizedKeywords":  [
+                                   "Python",
+                                   "development",
+                                   "development"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  5
+    },
+    {
+        "title":  "Full Stack Python Developer Bootcamp: For Absolute ...",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/complete-full-stack-python-developer-bootcamp-masterclass/?srsltid=AY6E961SrHK-8fKxqqcE1Zpiq-sSUUa3-yLPB-pFdHIMsZD2wC83wgOQ",
+        "displayedUrl":  "https://www.udemy.com › course › complete-full-stack-p...",
+        "description":  "Become a job-ready Full Stack Python Developer by mastering Python, Django, APIs, databases, frontend, DevOps \u0026 More.",
+        "emphasizedKeywords":  [
+                                   "Full Stack Python Developer",
+                                   "Python"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  2
+    },
+    {
+        "title":  "The Complete Python Developer",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/complete-python-developer-zero-to-mastery/?srsltid=AY6E9627aCs_BIRbxltwLykKskYDrkdTvLEQTGVW3CXk7YK3WnmcdRrO",
+        "displayedUrl":  "https://www.udemy.com › course › complete-python-de...",
+        "description":  "Learn Python from scratch, get hired, and have fun along the way with the most modern, up-to-date Python course on Udemy (we use the latest version of Python).Read more",
+        "emphasizedKeywords":  [
+                                   "Python",
+                                   "Python course",
+                                   "Python"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  3
+    },
+    {
+        "title":  "Build REST APIs with Django REST Framework and Python",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/django-rest-framework/?srsltid=AY6E963leNdogOgj0NtvLUFxkILaa6WS_14_ukcvc3lMgQUiWsNJAtqe",
+        "displayedUrl":  "https://www.udemy.com › course › django-rest-framework",
+        "description":  "Learn Basics to Advanced Django REST Framework. Best Django course, almost all topics from DRF documentation completed with practical application.",
+        "emphasizedKeywords":  [
+                                   "Learn Basics to Advanced Django REST Framework"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  3
+    },
+    {
+        "title":  "Docker for Python Developers:Professional ...",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/docker-python-django-machine-learning-hindi-urdu/?srsltid=AY6E961Q-v6iePwkcAkiyXLRIjir5FDqNNF07iNDzknOvExO0nefvJqJ",
+        "displayedUrl":  "https://www.udemy.com › course › docker-python-djang...",
+        "description":  "Docker for Python Developers:Professional. Rating: 4.7 out of 54.7. This course includes: 11 hours on-demand video Certificate of completion Course content 5 ...",
+        "emphasizedKeywords":  [
+                                   "Docker for Python Developers:Professional"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  8
+    },
+    {
+        "title":  "Full stack generative and Agentic AI with python",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/full-stack-ai-with-python/?srsltid=AY6E962qCoDfdYI_qwgACEE8OAYTSgFbVCtfUxn0ACsFjolwPBUJmEck",
+        "displayedUrl":  "https://www.udemy.com › course › full-stack-ai-with-pyt...",
+        "description":  "Hands-on guide to modern AI: Tokenization, Agents, RAG, Vector DBs, and deploying scalable AI apps. Complete AI course.",
+        "emphasizedKeywords":  [
+                                   "Complete",
+                                   "course"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  7
+    },
+    {
+        "title":  "Full Stack Python Development Building RealWorld ...",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/full-stack-python-development-building-realworld-application/?srsltid=AY6E960WBnZ64gu4eUvjxBmVuA-06DFRH748EU9CqxeHPzB2NM7Ug52Y",
+        "displayedUrl":  "https://www.udemy.com › course › full-stack-python-de...",
+        "description":  "Certificate of completion. Course content. 6 sections • 126 lectures • 18h ...Read more",
+        "emphasizedKeywords":  [
+                                   "Course"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  5
+    },
+    {
+        "title":  "Full Stack Python \u0026 Django Framework from Zero to Hero ...",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/full-stack-python-with-generative-and-agentic-ai/?srsltid=AY6E961xeiikZkWSwbdM1nR2O7MWxAqK_KNV1acC0borbx3PoNvSyFF0",
+        "displayedUrl":  "https://www.udemy.com › course › full-stack-python-wit...",
+        "description":  "Are you ready to become a Full Stack Developer, Python Expert, and Django Backend Developer from scratch? This course is a complete all-in-one program ...Read more",
+        "emphasizedKeywords":  [
+                                   "Full Stack Developer",
+                                   "Python",
+                                   "Developer",
+                                   "course"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  10
+    },
+    {
+        "title":  "HTML, CSS \u0026 Python Django Full Stack for Web ...",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/html-css-python-django-full-stack-for-web-development/?srsltid=AY6E963zjJb-lZj254uNlMkDDnhTxuC8OLRHv8QbRFXcLL8uzNILWOsO",
+        "displayedUrl":  "https://www.udemy.com › course › html-css-python-djan...",
+        "description":  "Hello there,. Welcome to the HTML, CSS \u0026 Python Django for Full Stack Web Development course. full stack web development, full stack python developer, ...Read more",
+        "emphasizedKeywords":  [
+                                   "Python",
+                                   "Full Stack",
+                                   "Development course",
+                                   "full stack",
+                                   "development",
+                                   "full stack python developer"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  6
+    },
+    {
+        "title":  "Python and Django Full Stack Web Developer Bootcamp",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/python-and-django-full-stack-web-developer-bootcamp/?srsltid=AY6E960kleaWTNRUMIF4iRYmBmKAHS4N-fH8QIP4GC0x0ZZYKlssvBSj",
+        "displayedUrl":  "https://www.udemy.com › course › python-and-django-f...",
+        "description":  "In this course we cover everything you need to know to build a website using Python, Django, and many more web technologies! Whether you want to change career ...Read more",
+        "emphasizedKeywords":  [
+                                   "course",
+                                   "Python"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  1
+    },
+    {
+        "title":  "Codelopment Python Full Stack Development Tutorial in ...",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/python-for-beginners-in-hindi-full-course-by-lakhan-lal-gupta/?srsltid=AY6E961VD9G287pNwJDCeh-A7z3x6Siv9OfKKAaX5pbWDMqgLjG6JnOh",
+        "displayedUrl":  "https://www.udemy.com › course › python-for-beginner...",
+        "description":  "Course content. 34 sections • 66 lectures • 48h 17m total length. Expand all sections ...Read more",
+        "emphasizedKeywords":  [
+                                   "Course"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  8
+    },
+    {
+        "title":  "Full stack web development and AI with Python (Django)",
+        "websiteTitle":  "Udemy",
+        "url":  "https://www.udemy.com/course/unaicorn/?srsltid=AY6E9602RC4F4kZoQujvv5NnH0cGJsGREuyOQ0tDcWvuaDHrluMFfnhP",
+        "displayedUrl":  "https://www.udemy.com › course › unaicorn",
+        "description":  "MASTERCLASS, WORLD CLASS COURSE - FULL STACK WEB DEVELOPMENT, MACHINE LEARNING + AI INTEGRATIONS. Master practical and theoretical concepts.Read more",
+        "emphasizedKeywords":  [
+                                   "CLASS COURSE",
+                                   "FULL STACK",
+                                   "DEVELOPMENT"
+                               ],
+        "siteLinks":  [
+
+                      ],
+        "productInfo":  {
+
+                        },
+        "type":  "organic",
+        "position":  9
+    }
+]
