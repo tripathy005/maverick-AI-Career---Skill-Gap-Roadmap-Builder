@@ -1,7 +1,7 @@
 import { getPasswordChecks } from '../../utils/passwordValidation.js'
 
 const requirements = [
-  ['length', 'At least 8 characters'],
+  ['length', 'At least 12 characters'],
   ['letter', 'One letter'],
   ['number', 'One number'],
 ]

@@ -5,11 +5,11 @@ import {
   setAccessToken,
 } from '../utils/session.js'
 
-const configuredBaseUrl =
-  import.meta.env.VITE_API_BASE_URL ||
+const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() ||
   (import.meta.env.DEV ? 'http://localhost:8000/api/v1' : '')
 
 function validateBaseUrl(value) {
+  if (value.replace(/\/+$/, '') === '/api/v1') return '/api/v1'
   let parsed
   try {
     parsed = new URL(value)
@@ -23,21 +23,15 @@ function validateBaseUrl(value) {
   if (parsed.protocol !== 'https:' && !(import.meta.env.DEV && isLocalHttp)) {
     throw new Error('The API must use HTTPS outside local development.')
   }
-  if (!parsed.pathname.replace(/\/$/, '').endsWith('/api/v1')) {
+  if (parsed.username || parsed.password || parsed.search || parsed.hash ||
+      parsed.pathname.replace(/\/+$/, '') !== '/api/v1') {
     throw new Error('The API base URL must end with /api/v1.')
   }
-  return parsed
+  return `${parsed.origin}/api/v1`
 }
 
-let apiBaseUrl = null
-let apiConfigError = null
-try {
-  apiBaseUrl = validateBaseUrl(configuredBaseUrl)
-} catch (error) {
-  apiConfigError = error
-}
-const apiOrigin = apiBaseUrl?.origin || window.location.origin
-const apiBase = apiBaseUrl?.toString().replace(/\/$/, '') || '/api/v1'
+const apiBase = validateBaseUrl(configuredBaseUrl)
+const apiOrigin = apiBase === '/api/v1' ? window.location.origin : new URL(apiBase).origin
 const api = axios.create({
   baseURL: apiBase,
   timeout: 10000,
@@ -85,7 +79,6 @@ export function toApiError(error) {
 }
 
 export async function getCsrfToken() {
-  if (apiConfigError) throw apiConfigError
   const response = await api.get('/auth/csrf/')
   if (!response.data?.csrfToken)
     throw new Error('The security token response was invalid.')
