@@ -5,6 +5,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from rest_framework import serializers
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
 
 User = get_user_model()
 
@@ -84,7 +86,10 @@ class LoginSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         request = self.context.get("request")
-        existing_user = User.objects.filter(email__iexact=attrs["email"]).order_by("pk").first()
+        users = User.objects.select_for_update(no_key=True)
+        existing_user = users.filter(email__iexact=attrs["email"]).order_by("pk").first()
+        if existing_user is None:
+            existing_user = users.filter(username=attrs["email"]).first()
         user = authenticate(
             request=request,
             username=existing_user.username if existing_user else attrs["email"],
@@ -93,4 +98,32 @@ class LoginSerializer(serializers.Serializer):
         if user is None:
             raise serializers.ValidationError("Invalid email or password.")
         attrs["user"] = user
+        return attrs
+
+
+class AccountTokenRefreshSerializer(TokenRefreshSerializer):
+    @transaction.atomic
+    def validate(self, attrs):
+        refresh = self.token_class(attrs["refresh"])
+        User.objects.select_for_update(no_key=True).get(pk=refresh[jwt_settings.USER_ID_CLAIM])
+        # Recheck the blacklist under the same account lock that recovery uses.
+        return super().validate(attrs)
+
+
+class ForgotPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254, trim_whitespace=True)
+
+    def validate_email(self, value):
+        return value.strip().casefold()
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    uid = serializers.RegexField(r"\A[A-Za-z0-9_-]+\Z", max_length=32, trim_whitespace=False)
+    token = serializers.RegexField(r"\A[0-9a-z]+-[0-9a-f]{32}\Z", max_length=64, trim_whitespace=False)
+    password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+    confirm_password = serializers.CharField(max_length=128, write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        if attrs["password"] != attrs["confirm_password"]:
+            raise serializers.ValidationError({"confirm_password": ["Passwords do not match."]})
         return attrs

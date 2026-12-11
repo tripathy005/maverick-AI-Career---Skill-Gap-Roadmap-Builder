@@ -17,3 +17,7 @@ CORS_ALLOWED_ORIGINS = allowed_origins(
     "DJANGO_CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 )
 CSRF_TRUSTED_ORIGINS = allowed_origins("DJANGO_CSRF_TRUSTED_ORIGINS")
+frontend_origins = allowed_origins("FRONTEND_BASE_URL", "http://localhost:5173")
+if len(frontend_origins) != 1:
+    raise ImproperlyConfigured("FRONTEND_BASE_URL must be a single web origin.")
+FRONTEND_BASE_URL = frontend_origins[0]

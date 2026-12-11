@@ -92,6 +92,53 @@ Use an HTTPS API base URL. HTTPS encrypts the request and response in transit be
 
 In Postman, use the same HTTPS API hostname for every request and leave certificate verification enabled. Keep the cookie jar enabled and inspect cookies and response headers locally. Copy the JSON `csrfToken` into the `X-CSRFToken` header for the applicable POST requests.
 
+## Password recovery
+
+Use the existing CSRF bootstrap and send the CSRF cookie and `X-CSRFToken` with both JSON requests.
+
+| Endpoint under `/api/v1/auth/` | Body | Result |
+| --- | --- | --- |
+| `POST forgot-password/` | `email` | 200 generic acknowledgement for valid, throttled-in requests regardless of eligibility or delivery outcome |
+| `POST reset-password/` | `uid`, `token`, `password`, `confirm_password` | 200 with `success` and `message`, and clears the refresh cookie. Invalid links and password validation errors return 400. |
+
+Both endpoints return 403 for rejected CSRF and 429 when throttled. The link points to `/reset-password?uid=…&token=…` on `FRONTEND_BASE_URL`. The frontend route should read those parameters, submit them with the new password and confirmation, then redirect to login on success. Set the reset page's referrer policy to `no-referrer` and exclude its query string from analytics and request logs.
+
+Django checks the account-bound token's age and the password validators. A successful reset changes the password hash and blacklists the user's outstanding refresh tokens in one PostgreSQL transaction. Account row locks serialize login, refresh, and concurrent reset submissions. Issued access tokens expire on their normal schedule within 10 minutes. Accounts with ambiguous legacy email addresses, inactive accounts, and accounts with unusable passwords receive no recovery email.
+
+### Gmail SMTP setup
+
+Enable 2-Step Verification on a dedicated Gmail account and generate a Google App Password. Put the Gmail address and App Password in the ignored backend `.env` locally or in Render's private environment settings. [Google App Password setup](https://support.google.com/accounts/answer/185833)
+
+| Variable | Value |
+| --- | --- |
+| `EMAIL_HOST_USER` | Dedicated Gmail address |
+| `EMAIL_HOST_PASSWORD` | Google-generated App Password |
+| `DEFAULT_FROM_EMAIL` | `Maverick Accounts <your-gmail-address@gmail.com>` with the same address as `EMAIL_HOST_USER`. If omitted, Django settings build it from that address. |
+| `EMAIL_BACKEND` | Defaults to `django.core.mail.backends.smtp.EmailBackend` |
+| `EMAIL_HOST`, `EMAIL_PORT` | Default to `smtp.gmail.com` and `587` |
+| `EMAIL_USE_TLS`, `EMAIL_USE_SSL` | Default to `True` and `False` for STARTTLS |
+| `EMAIL_TIMEOUT` | Defaults to 10 seconds |
+
+Each reset goes to the eligible account's registered email address. Gmail applies sending limits and anti-abuse controls. Google documents a threshold of more than 500 emails per day for personal accounts, and Workspace limits differ. Use this setup for low-volume demos. SMTP acceptance does not guarantee inbox delivery. [Gmail sending limits](https://support.google.com/mail/answer/22839)
+
+For Render, set `FRONTEND_BASE_URL` to the deployed frontend's HTTPS origin. Free Render web services block outbound port 587. This SMTP setup requires a service plan that allows that port. [Render SMTP rules](https://render.com/articles/can-i-send-email-over-smtp-from-render)
+
+### Manual SMTP and Postman testing
+
+From `backend/`, run the smoke test with a mailbox you control. It prints `True` when the mail backend accepts the message. Check the mailbox for delivery.
+
+```bash
+python manage.py shell --settings=config.settings.development -c "from common.email import send_transactional_email; print(send_transactional_email(recipient='your-test-mailbox@example.com', subject='Maverick SMTP smoke test', text='SMTP smoke test', html='<p>SMTP smoke test</p>'))"
+```
+
+1. In Postman, call `GET /api/v1/auth/csrf/`, keep the cookie jar enabled, and send the returned `csrfToken` as `X-CSRFToken` on subsequent POSTs to the same origin.
+2. Send `{"email":"student@example.com"}` to `POST /api/v1/auth/forgot-password/`, using an active Maverick account whose inbox you can access. Expect HTTP 200 and the generic acknowledgement.
+3. Copy `uid` and `token` from the email link and submit them to `POST /api/v1/auth/reset-password/` with `password` and `confirm_password`. Expect HTTP 200. Reusing the link returns HTTP 400. Verify login with the new password.
+
+Forgot requests allow 10 per hour per connection IP and 3 per hour per normalized email. Reset submissions allow 10 per hour per connection IP. The Django cache limits are process-local and best effort under concurrency. Behind a reverse proxy, the backend may see a shared proxy address. Enforce client-IP limits at the trusted ingress for a multi-worker or proxied deployment.
+
+SMTP runs synchronously with a 10-second socket timeout by default. Eligible requests can take longer because they connect to Gmail, even though the response body and status are identical for eligible and ineligible addresses within the limits. To remove provider latency from the response path, seek approval for a durable queue and worker that handle account lookup and email delivery after acknowledgement.
+
 ## Security review snapshot
 
 | Area | Status | Evidence or limit |

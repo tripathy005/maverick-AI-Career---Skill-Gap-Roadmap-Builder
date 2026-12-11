@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -11,10 +12,17 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
-from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .serializers import LoginSerializer, RegistrationSerializer, SafeUserSerializer
+from .password_recovery import RecoveryEmailThrottle, RecoveryIPThrottle, reset_password, send_password_reset
+from .serializers import (
+    AccountTokenRefreshSerializer,
+    ForgotPasswordSerializer,
+    LoginSerializer,
+    RegistrationSerializer,
+    ResetPasswordSerializer,
+    SafeUserSerializer,
+)
 
 COOKIE_PATH = "/api/v1/auth/"
 
@@ -66,6 +74,7 @@ class RegisterView(AuthAPIView):
 class LoginView(AuthAPIView):
     throttle_scope = "auth_login"
 
+    @transaction.atomic
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={"request": request})
         if not serializer.is_valid():
@@ -107,7 +116,7 @@ class RefreshView(AuthAPIView):
                 {"success": False, "message": "Your session has expired. Please log in again."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
-        serializer = TokenRefreshSerializer(data={"refresh": raw_token})
+        serializer = AccountTokenRefreshSerializer(data={"refresh": raw_token})
         try:
             serializer.is_valid(raise_exception=True)
         except (TokenError, ValidationError, AuthenticationFailed, ObjectDoesNotExist):
@@ -127,6 +136,40 @@ class RefreshView(AuthAPIView):
             status=status.HTTP_200_OK,
         )
         set_refresh_cookie(response, tokens.get("refresh", raw_token))
+        return response
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class ForgotPasswordView(AuthAPIView):
+    throttle_classes = [RecoveryIPThrottle]
+    throttle_scope = "auth_forgot_password"
+
+    def post(self, request):
+        serializer = ForgotPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+        throttle = RecoveryEmailThrottle(email)
+        if not throttle.allow_request(request, self):
+            self.throttled(request, throttle.wait())
+        send_password_reset(email)
+        return Response({
+            "success": True,
+            "message": "If an account exists with this email address, a password reset link will be sent.",
+        })
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class ResetPasswordView(AuthAPIView):
+    throttle_classes = [RecoveryIPThrottle]
+    throttle_scope = "auth_reset_password"
+
+    def post(self, request):
+        serializer = ResetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        reset_password(data["uid"], data["token"], data["password"])
+        response = Response({"success": True, "message": "Password reset successful. Please log in again."})
+        clear_refresh_cookie(response)
         return response
 
 
