@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import ForgotPassword from './pages/ForgotPassword.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import Home from './pages/Home.jsx'
@@ -15,7 +15,16 @@ import ResetPassword from './pages/ResetPassword.jsx'
 import Signup from './pages/Signup.jsx'
 import { BRANDING } from './config/branding.js'
 import ProtectedRoute from './routes/ProtectedRoute.jsx'
+import SessionLoader from './components/loading/SessionLoader.jsx'
+import { useAuth } from './hooks/useAuth.js'
 import './App.css'
+
+function RootRoute() {
+  const { status } = useAuth()
+  if (status === 'authenticated') return <Navigate to="/dashboard" replace />
+  if (status === 'unauthenticated') return <Home />
+  return <SessionLoader />
+}
 
 export default function App() {
   useEffect(() => {
@@ -24,7 +33,7 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/" element={<Home />} />
+      <Route path="/" element={<RootRoute />} />
       <Route
         path="/dashboard"
         element={

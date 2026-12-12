@@ -7,7 +7,10 @@ The API uses Django's built-in `User` model and SimpleJWT. Registration stores t
 - Access JWTs are HS256-signed, contain the user ID and standard token claims, and expire after 10 minutes. Send them as `Authorization: Bearer <access>` and keep them in application memory.
 - Refresh JWTs expire after 7 days. Login places them only in the `maverick_refresh` HttpOnly cookie scoped to `/api/v1/auth/`. Refresh reads only that cookie, rotates it, and blacklists the prior token. Never send a refresh token in JSON or expose it to JavaScript.
 - Logout blacklists the presented refresh token and clears the cookie. A previously issued access token remains valid until its 10-minute expiry; access-token revocation is not implemented.
-- SimpleJWT blacklist checks reject a replayed rotated token. This is not token-family compromise detection. Coordinate refresh calls in the frontend with a single-flight mechanism so simultaneous requests do not race to rotate the same cookie.
+- SimpleJWT blacklist checks reject replay of a rotated token. Each successful refresh issues a new seven-day JWT and resets the cookie's seven-day Max-Age. Rotation provides a sliding session.
+- On startup the frontend bootstraps CSRF, exchanges the HttpOnly cookie and verifies the user with `GET /api/v1/auth/me/`. Protected routes wait for that result and keep their current URLs. A restored session at `/` goes to `/dashboard`.
+- The frontend shares one refresh request per tab and uses Web Locks to serialize cookie-changing requests across same-origin tabs where supported. BroadcastChannel carries a credential-free session-change notification, which causes other tabs to clear cached auth data and revalidate against the server.
+- If logout receives HTTP 401, the frontend tries a single cookie exchange and retries logout with the current access token. If the server cannot be reached, the tab clears its authentication state and reports that logout could not be confirmed.
 
 ## CSRF, CORS, and cookies
 

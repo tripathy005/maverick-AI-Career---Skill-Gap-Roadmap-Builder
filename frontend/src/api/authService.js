@@ -1,12 +1,14 @@
 import {
   api,
   clearAccessToken,
+  exchangeRefreshCookie,
   getCsrfToken,
+  getPendingRefresh,
   refreshAccessToken,
   setAccessToken,
   toApiError,
 } from './apiClient.js'
-import { changeSession, queueAuthRequest } from '../utils/session.js'
+import { announceSessionChange, changeSession, expireSession, queueAuthRequest } from '../utils/session.js'
 
 export async function register(payload) {
   try {
@@ -30,6 +32,7 @@ async function submitLogin(payload) {
     if (!response.data?.access || !response.data?.user)
       throw new Error('The login response was invalid.')
     setAccessToken(response.data.access)
+    announceSessionChange()
     return response.data
   } catch (error) {
     clearAccessToken()
@@ -49,11 +52,17 @@ export async function getCurrentUser() {
 }
 
 export function logout() {
-  return changeSession(submitLogout)
+  const inFlightRefresh = getPendingRefresh()
+  return changeSession(async () => {
+    const refreshedAccess = await inFlightRefresh?.catch(() => null)
+    if (refreshedAccess) setAccessToken(refreshedAccess)
+    await submitLogout()
+    announceSessionChange()
+  })
 }
 
 async function submitLogout() {
-  try {
+  async function postLogout() {
     const token = await getCsrfToken()
     const response = await api.post(
       '/auth/logout/',
@@ -61,6 +70,20 @@ async function submitLogout() {
       { headers: { 'X-CSRFToken': token } },
     )
     return response.data
+  }
+  try {
+    try {
+      return await postLogout()
+    } catch (error) {
+      if (error.status !== 401) throw error
+    }
+    try {
+      setAccessToken(await exchangeRefreshCookie())
+    } catch (error) {
+      if (error.response?.status === 401) return
+      throw error
+    }
+    return await postLogout()
   } catch (error) {
     throw toApiError(error)
   } finally {
@@ -86,7 +109,8 @@ export function resetPassword(payload) {
     const response = await api.post('/auth/reset-password/', payload, {
       headers: { 'X-CSRFToken': token },
     })
-    clearAccessToken()
+    expireSession()
+    announceSessionChange()
     return response.data
   })
 }

@@ -192,8 +192,12 @@ class LogoutView(APIView):
         if raw_token:
             try:
                 refresh = RefreshToken(raw_token)
-                if str(refresh.get("user_id")) == str(request.user.pk):
-                    refresh.blacklist()
+                if str(refresh.get("user_id")) != str(request.user.pk):
+                    return Response(
+                        {"success": False, "message": "Please refresh your session and try again."},
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
+                refresh.blacklist()
             except TokenError:
                 pass
         response = Response(
