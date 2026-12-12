@@ -67,31 +67,20 @@ def allowed_origins(name, default="", *, https_only=False):
 
 # Application definition
 
-def email_flag(name, default):
-    value = os.environ.get(name, default).strip().lower()
-    if value in {"true", "1", "yes", "on"}:
-        return True
-    if value in {"false", "0", "no", "off"}:
-        return False
-    raise ImproperlyConfigured(f"{name} must be a boolean value.")
-
-
-EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend").strip()
-EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com").strip()
-EMAIL_USE_TLS = email_flag("EMAIL_USE_TLS", "true")
-EMAIL_USE_SSL = email_flag("EMAIL_USE_SSL", "false")
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.dummy.EmailBackend").strip()
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "").replace(" ", "").strip()
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", f"Maverick Accounts <{EMAIL_HOST_USER}>").strip()
+GMAIL_CLIENT_ID = os.environ.get("GMAIL_CLIENT_ID", "").strip()
+GMAIL_CLIENT_SECRET = os.environ.get("GMAIL_CLIENT_SECRET", "").strip()
+GMAIL_REFRESH_TOKEN = os.environ.get("GMAIL_REFRESH_TOKEN", "").strip()
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DEFAULT_FROM_EMAIL", f"Maverick Accounts <{EMAIL_HOST_USER or 'accounts@example.invalid'}>"
+).strip()
 try:
-    EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
     EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "10"))
 except ValueError:
-    raise ImproperlyConfigured("EMAIL_PORT and EMAIL_TIMEOUT must be integers.") from None
-if not 1 <= EMAIL_PORT <= 65535 or EMAIL_TIMEOUT <= 0:
-    raise ImproperlyConfigured("EMAIL_PORT must be a valid port and EMAIL_TIMEOUT must be positive.")
-if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend" and (not EMAIL_USE_TLS or EMAIL_USE_SSL):
-    raise ImproperlyConfigured("Gmail SMTP requires EMAIL_USE_TLS=True and EMAIL_USE_SSL=False.")
+    raise ImproperlyConfigured("EMAIL_TIMEOUT must be an integer from 1 to 30.") from None
+if not 1 <= EMAIL_TIMEOUT <= 30:
+    raise ImproperlyConfigured("EMAIL_TIMEOUT must be an integer from 1 to 30.")
 
 try:
     PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", "900"))

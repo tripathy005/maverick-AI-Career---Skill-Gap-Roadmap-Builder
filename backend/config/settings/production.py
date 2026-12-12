@@ -4,6 +4,8 @@ import os
 
 from django.core.exceptions import ImproperlyConfigured
 
+from common.gmail import BACKEND_PATH
+
 from .base import *  # noqa: F403
 from .base import allowed_hosts, allowed_origins
 
@@ -27,7 +29,7 @@ STORAGES = {
 }
 
 frontend_origins = allowed_origins("FRONTEND_BASE_URL", https_only=True)
-if len(frontend_origins) > 1 or (EMAIL_HOST_USER and EMAIL_HOST_PASSWORD and not frontend_origins):
+if len(frontend_origins) > 1 or (EMAIL_BACKEND == BACKEND_PATH and not frontend_origins):
     raise ImproperlyConfigured("Password recovery email requires a single HTTPS FRONTEND_BASE_URL.")
 FRONTEND_BASE_URL = frontend_origins[0] if frontend_origins else ""
 if not ALLOWED_HOSTS or not CORS_ALLOWED_ORIGINS or not CSRF_TRUSTED_ORIGINS:
