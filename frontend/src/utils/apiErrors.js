@@ -13,6 +13,28 @@ export function getAuthErrorKind(status, code) {
   return 'forbidden'
 }
 
+export function parseRetryAfter(value, now = Date.now()) {
+  if (typeof value !== 'string') return null
+  const header = value.trim()
+  const seconds = /^\d+$/.test(header)
+    ? Number(header)
+    : /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(header)
+      ? Math.ceil((Date.parse(header) - now) / 1000)
+      : NaN
+  return Number.isSafeInteger(seconds) && seconds > 0 &&
+    Number.isSafeInteger(now + seconds * 1000) ? seconds : null
+}
+
+export function getRegistrationErrorMessage(error) {
+  if (error?.code === 'ECONNABORTED' || error?.code === 'ETIMEDOUT') {
+    return 'The registration request timed out. It may have completed. Try signing in before submitting again.'
+  }
+  if (!error?.status || error.status >= 500) {
+    return 'We could not confirm registration. Try signing in before submitting again.'
+  }
+  return getAuthErrorMessage(error)
+}
+
 export function getAuthErrorMessage(error) {
   if (error?.status === 401) return 'The email or password is incorrect.'
   if (error?.kind === 'permission') return 'You do not have permission to complete this request.'

@@ -6,7 +6,7 @@ import LoadingButton from '../components/auth/LoadingButton.jsx'
 import { validateEmail } from '../utils/authValidation.js'
 import { forgotPassword } from '../api/authService.js'
 import { getAuthErrorMessage } from '../utils/apiErrors.js'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('')
@@ -14,19 +14,42 @@ export default function ForgotPassword() {
   const [sent, setSent] = useState(false)
   const [loading, setLoading] = useState(false)
   const [requestError, setRequestError] = useState('')
+  const [retryAt, setRetryAt] = useState(0)
+  const [secondsLeft, setSecondsLeft] = useState(0)
+  const submitting = useRef(false)
+  const retryDeadline = useRef(0)
+
+  useEffect(() => {
+    if (!retryAt) return
+    const timer = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
+      setSecondsLeft(remaining)
+      if (!remaining) setRetryAt(0)
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [retryAt])
+
   async function handleSubmit(event) {
     event.preventDefault()
+    if (submitting.current || retryDeadline.current > Date.now()) return
     const nextError = validateEmail(email)
     setError(nextError)
-    if (nextError || loading) return
+    if (nextError) return
+    submitting.current = true
     setLoading(true)
     setRequestError('')
     try {
       await forgotPassword(email.trim())
       setSent(true)
     } catch (caughtError) {
+      if (caughtError.status === 429 && caughtError.retryAfter) {
+        retryDeadline.current = Date.now() + caughtError.retryAfter * 1000
+        setRetryAt(retryDeadline.current)
+        setSecondsLeft(caughtError.retryAfter)
+      }
       setRequestError(getAuthErrorMessage(caughtError))
     } finally {
+      submitting.current = false
       setLoading(false)
     }
   }
@@ -61,7 +84,9 @@ export default function ForgotPassword() {
             }}
             error={error}
           />
-          <LoadingButton type="submit" loading={loading}>Send Reset Link</LoadingButton>
+          <LoadingButton type="submit" loading={loading} disabled={secondsLeft > 0}>
+            {secondsLeft > 0 ? `Try again in ${secondsLeft}s` : 'Send Reset Link'}
+          </LoadingButton>
           <p className="auth-switch">
             <Link to="/login">Back to Login</Link>
           </p>

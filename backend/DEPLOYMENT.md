@@ -142,3 +142,35 @@ New APIs should be added under the existing Django/DRF project and versioned
 URL structure. Keep existing `/api/v1/` contracts compatible, add tests, and
 merge approved changes into `main`. Render automatically rebuilds and starts
 the same WSGI service; no new deployment architecture is required.
+## Authentication rate-limit diagnostics
+
+For HTTP 429, capture `X-Request-ID`, `Retry-After`, the path, and the time.
+Render's `maverick.auth` log correlates the ID with the rejected scope, wait
+time, peer category, and whether a forwarding header was present. The logs
+omit addresses and header values. The public recovery response stays generic.
+
+Recovery limits remain 10/hour per connection peer, 3/hour per normalized
+email, and 10/hour per connection peer for reset submission. A loopback peer
+can represent many visitors. Do not switch to a forwarded address until
+authorized staging checks verify header overwrite and append behavior, direct
+origin access, and spoof resistance on every ingress path. LocMemCache counts
+are per worker and reset when that worker restarts. A shared cache or a change
+to the rate policy requires separate review.
+
+Registration, login, and refresh still use DRF's default scoped client
+identification. Review their forwarding-header trust along with recovery
+before choosing a shared client resolver. Production HTTPS scheme trust does
+not establish the client IP.
+
+For failed registration or refresh, capture the request path, status or
+browser network error, duration, redirect chain, and `Rndr-Id` if available.
+Correlate the time with Render access logs, worker timeouts, application
+exceptions, and the active deployment SHA. A missing browser response does
+not establish whether registration was committed. Check sign-in before
+repeating an uncertain registration attempt.
+
+After approval, release the backend and frontend revisions together. Verify
+health, signup, login, refresh, recovery delivery, and 429 cooldown on the
+target hosting path with a designated test account. If the release regresses,
+roll back both services to their last known good deployments. This patch
+requires no migration or production environment change.
