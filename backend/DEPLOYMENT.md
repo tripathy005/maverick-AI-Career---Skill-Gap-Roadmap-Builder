@@ -61,6 +61,86 @@ Production settings force secure cookies. Keep CORS and CSRF origins explicit;
 do not use wildcard origins with credentials. `DATABASE_URL` must point to the
 approved production Neon database, not the development database.
 
+## Backend origin protection
+
+The Render hostname is publicly reachable. In production, Django can require
+proof that requests arrived through the Vercel rewrite before applying API
+authentication, authorization, CSRF and throttling. Vercel overwrites the
+incoming `X-Backend-Origin-Secret` header at request time and sends it only to
+the pinned Render service. Django removes the header before dispatch. The
+request transform leaves methods, query parameters, bodies and cookies on the
+existing rewrite path. The separate ATS rewrite keeps its credential filtering.
+
+### Rollout
+
+1. Confirm that the Vercel project root is `frontend/`. Check deployment
+   protection and firewall coverage for every alias and deployment URL that
+   will receive the production secret. Limit the secret to Production. A Preview
+   can test application compatibility with Render enforcement off.
+2. Generate a new key locally from the repository root. This PowerShell command
+   copies it to the clipboard without printing it. Use matching values on both
+   platforms, then clear the clipboard and any clipboard history.
+
+   ```powershell
+   .\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))" | Set-Clipboard
+   ```
+
+3. On Render, open the existing web service's **Environment** page. Set
+   `BACKEND_ORIGIN_SECRET` and `BACKEND_ORIGIN_PROTECTION_ENABLED=false`. Keep
+   the health check path `/api/v1/health/`. Release the Django changes with
+   enforcement off. Coordinate with backend developers because changes merged
+   into the configured deployment branch may release automatically.
+4. On Vercel, open **Settings → Environment Variables**. Add
+   `BACKEND_ORIGIN_SECRET` as a server-side Secret for Production.
+   Keep `VITE_API_BASE_URL=/api/v1` and deploy the updated rewrite. Use the
+   health probes below. The Vercel response must include
+   `X-Backend-Origin-Verified: 1` even when the browser sends a deliberately
+   incorrect header. The direct health response must lack that marker.
+5. In the browser, use a designated test account to verify registration,
+   login, refresh, logout, Gmail recovery and reset, onboarding, profile,
+   dashboard, roadmap, assessment, learning resources, jobs, and supported
+   resume upload/analysis including an approved fixture near the existing size
+   limit. Confirm multiple cookies are still set where expected, unauthorized
+   requests remain blocked, and changes with missing CSRF tokens are rejected.
+   Review consumers of direct Render routes before enabling enforcement. Direct
+   Django admin, static assets and API calls will require the shared secret.
+   The only public exception is GET and HEAD on the exact liveness path.
+6. Set `BACKEND_ORIGIN_PROTECTION_ENABLED=true` on Render and restart or
+   redeploy to load it. Repeat the health and API probes and a browser smoke
+   test. A missing or malformed enabled secret stops Django startup.
+
+### PowerShell verification
+
+```powershell
+$frontend = 'https://maverick-ai-career-skill-gap-roadma.vercel.app'
+$backend = 'https://maverick-career-api.onrender.com'
+curl.exe -sS -I "$frontend/api/v1/health/"
+curl.exe -sS -I -H "X-Backend-Origin-Secret: incorrect" "$frontend/api/v1/health/"
+curl.exe -sS -I "$backend/api/v1/health/"
+curl.exe -sS -o NUL -w "%{http_code}\n" "$frontend/api/v1/auth/me/"
+curl.exe -sS -o NUL -w "%{http_code}\n" "$backend/api/v1/auth/me/"
+```
+
+Expect three HTTP 200 health responses and the verification marker on both
+Vercel responses only. After enforcement, expect HTTP 401 for the unauthenticated
+Vercel API request and HTTP 403 for direct Render. Check platform logs for
+status and timing only. Keep request headers, cookies and secrets out of logs.
+
+For rollback, restore the last known working Vercel deployment carrying the
+current key, or set the Render flag to false before reverting to a rewrite
+without the credential. Disabling the flag reopens direct access. For planned
+rotation, generate a fresh key, coordinate a maintenance window, update both
+platforms and deploy both while enforcement remains enabled. A key mismatch
+will return HTTP 403 during the transition. Repeat the probes and retire old
+deployments holding the previous key.
+
+This is application-layer protection. Render's public listener still receives
+traffic. Requests admitted by Vercel, including through aliases with weaker
+rules, receive the same credential. The rewrite uses the existing Hobby routing
+path and introduces no Function or additional hosting service. The documented
+external proxy timeout is 120 seconds. Check usage and firewall coverage in the
+Vercel project. [Vercel routing limits](https://vercel.com/docs/limits)
+
 ## Hosted authentication routing
 
 Set Vercel's build-time `VITE_API_BASE_URL=/api/v1`. The browser sends requests
