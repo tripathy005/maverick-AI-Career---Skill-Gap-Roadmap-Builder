@@ -14,16 +14,15 @@
         { "type": "request.headers", "op": "delete", "target": { "key": "x-xsrf-token" } },
         { "type": "response.headers", "op": "delete", "target": { "key": "set-cookie" } }
       ]
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/api/v1/:path(.*)",
-      "destination": "https://maverick-career-api.onrender.com/api/v1/:path"
     },
     {
-      "source": "/((?!api(?:/|$)|ats-api(?:/|$)).*)",
-      "destination": "/index.html"
+      "src": "^/api/v1/(.*)$",
+      "dest": "https://maverick-career-api.onrender.com/api/v1/$1"
+    },
+    { "handle": "filesystem" },
+    {
+      "src": "^/(?!api(?:/|$)|ats-api(?:/|$)|assets(?:/|$)).*$",
+      "dest": "/index.html"
     }
   ]
 }
