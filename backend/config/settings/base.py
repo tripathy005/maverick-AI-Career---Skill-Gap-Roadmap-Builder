@@ -111,6 +111,8 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "apps.accounts.apps.AccountsConfig",
+    "apps.onboarding.apps.OnboardingConfig",
+    "apps.learning_resources.apps.LearningResourcesConfig",
     "apps.careers.apps.CareersConfig",
     "apps.skills.apps.SkillsConfig",
     "apps.assessments.apps.AssessmentsConfig",
