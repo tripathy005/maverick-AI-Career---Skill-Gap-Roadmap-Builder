@@ -16,6 +16,9 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import include, path
+import os
+
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -25,3 +28,9 @@ urlpatterns = [
     path("api/v1/jobs/", include("apps.job_opportunities.urls")),
     path("api/v1/", include("api.urls")),
 ]
+
+if os.environ.get("DJANGO_SETTINGS_MODULE") != "config.settings.production":
+    urlpatterns += [
+        path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+        path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    ]
