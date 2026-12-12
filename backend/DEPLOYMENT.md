@@ -47,14 +47,12 @@ DJANGO_HSTS_SECONDS=0
 DJANGO_LOG_LEVEL=INFO
 AUTH_COOKIE_SAMESITE=None
 CSRF_COOKIE_SAMESITE=None
-EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
-EMAIL_HOST=smtp.gmail.com
-EMAIL_PORT=587
-EMAIL_USE_TLS=true
-EMAIL_USE_SSL=false
-EMAIL_HOST_USER=<SMTP-user>
-EMAIL_HOST_PASSWORD=<SMTP-app-password>
-DEFAULT_FROM_EMAIL=<sender-address>
+EMAIL_BACKEND=common.gmail.EmailBackend
+GMAIL_CLIENT_ID=<Google-OAuth-client-ID>
+GMAIL_CLIENT_SECRET=<Google-OAuth-client-secret>
+GMAIL_REFRESH_TOKEN=<sender-refresh-token>
+EMAIL_HOST_USER=<authorized-Gmail-address>
+DEFAULT_FROM_EMAIL=<sender-display-name-and-matching-address>
 EMAIL_TIMEOUT=10
 PASSWORD_RESET_TIMEOUT=900
 ```
@@ -63,6 +61,15 @@ Production settings force secure cookies. Keep CORS and CSRF origins explicit;
 do not use wildcard origins with credentials. `DATABASE_URL` must point to the
 approved production Neon database, not the development database.
 
+Follow the [Gmail OAuth setup](AUTHENTICATION.md#gmail-api-setup), then enter the mail
+variables on the Render service's **Environment** page. Coordinate the environment
+change with deploying the revision containing `common.gmail.EmailBackend`.
+**Save only** can stage the variables for that next deployment. Verify the deployed
+health endpoint and use a controlled account to request and complete a password
+reset. Confirm receipt and that the reset link uses the approved frontend origin.
+After verification, remove the old SMTP-only variables and revoke the unused Gmail
+App Password. [Render environment configuration](https://render.com/docs/configure-environment-variables)
+
 ## Verification before merge
 
 From `backend` with the virtual environment activated:
@@ -70,12 +77,12 @@ From `backend` with the virtual environment activated:
 ```powershell
 python manage.py check --deploy
 python manage.py collectstatic --noinput --dry-run
-python manage.py test api.tests apps.accounts.tests apps.accounts.test_password_recovery
+python manage.py test api.tests common.test_gmail apps.accounts.tests apps.accounts.test_password_recovery
 ```
 
 Tests use Django's isolated test database. They do not modify the shared
-development database. Password-reset tests use Django's locmem email backend;
-they do not send real emails.
+development database. Mail tests use Django's locmem backend or mocked Gmail
+responses. No test sends real email.
 
 ## Controlled production migrations
 

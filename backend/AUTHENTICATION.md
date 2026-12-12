@@ -105,30 +105,34 @@ Both endpoints return 403 for rejected CSRF and 429 when throttled. The link poi
 
 Django checks the account-bound token's age and the password validators. A successful reset changes the password hash and blacklists the user's outstanding refresh tokens in one PostgreSQL transaction. Account row locks serialize login, refresh, and concurrent reset submissions. Issued access tokens expire on their normal schedule within 10 minutes. Accounts with ambiguous legacy email addresses, inactive accounts, and accounts with unusable passwords receive no recovery email.
 
-### Gmail SMTP setup
+### Gmail API setup
 
-Enable 2-Step Verification on a dedicated Gmail account and generate a Google App Password. Put the Gmail address and App Password in the ignored backend `.env` locally or in Render's private environment settings. [Google App Password setup](https://support.google.com/accounts/answer/185833)
+Render Free blocks outbound SMTP ports 25, 465, and 587. The Gmail backend sends MIME messages over HTTPS using OAuth for the application's dedicated sender. Students use the existing Maverick login. [Render SMTP rules](https://render.com/articles/can-i-send-email-over-smtp-from-render) · [Gmail sending guide](https://developers.google.com/workspace/gmail/api/guides/sending)
+
+1. Create or select a Google Cloud project owned by the team. Enable the Gmail API. Configure the OAuth consent screen with the app name and contact information. Choose Internal only if the sender and project are eligible under the same Google Workspace organization. For External Testing, add the designated sender as a test user.
+2. Add only the `https://www.googleapis.com/auth/gmail.send` scope. Create a **Web application** OAuth client and register `https://developers.google.com/oauthplayground` as an authorized redirect URI. [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes)
+3. In Google's OAuth 2.0 Playground, open the settings gear, select **Use your own OAuth credentials**, and enter that client ID and secret. Request offline access and authorize only `gmail.send` while signed into the designated sender mailbox. Exchange the authorization code for tokens and save the **refresh token** directly to the backend environment. Keep the ID, secret, and refresh token out of source, screenshots, chat, and Vercel. [OAuth Playground](https://developers.google.com/oauthplayground/) · [Google OAuth documentation](https://developers.google.com/identity/protocols/oauth2)
+4. For External Testing, Gmail-scope refresh tokens expire after seven days. Before a sustained deployment, publish the consent configuration as appropriate and check Google's sensitive-scope verification requirements for your audience. Authorize the sender again after changing publishing status or when access is revoked. A revoked grant, sender password change, or Workspace policy can also invalidate a token. [Refresh-token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
 
 | Variable | Value |
 | --- | --- |
-| `EMAIL_HOST_USER` | Dedicated Gmail address |
-| `EMAIL_HOST_PASSWORD` | Google-generated App Password |
-| `DEFAULT_FROM_EMAIL` | `Maverick Accounts <your-gmail-address@gmail.com>` with the same address as `EMAIL_HOST_USER`. If omitted, Django settings build it from that address. |
-| `EMAIL_BACKEND` | Defaults to `django.core.mail.backends.smtp.EmailBackend` |
-| `EMAIL_HOST`, `EMAIL_PORT` | Default to `smtp.gmail.com` and `587` |
-| `EMAIL_USE_TLS`, `EMAIL_USE_SSL` | Default to `True` and `False` for STARTTLS |
-| `EMAIL_TIMEOUT` | Defaults to 10 seconds |
+| `EMAIL_BACKEND` | `common.gmail.EmailBackend` to send through Gmail |
+| `GMAIL_CLIENT_ID` | OAuth client ID |
+| `GMAIL_CLIENT_SECRET` | OAuth client secret |
+| `GMAIL_REFRESH_TOKEN` | Offline refresh token for the designated sender |
+| `EMAIL_HOST_USER` | The authorized mailbox address |
+| `DEFAULT_FROM_EMAIL` | `Maverick Accounts <your-gmail-address@gmail.com>`, using the same mailbox. Defaults to that format when omitted. |
+| `EMAIL_TIMEOUT` | Per HTTPS operation, 1–30 seconds. Defaults to 10. |
+| `FRONTEND_BASE_URL` | The deployed frontend's HTTPS origin on Render |
 
-Each reset goes to the eligible account's registered email address. Gmail applies sending limits and anti-abuse controls. Google documents a threshold of more than 500 emails per day for personal accounts, and Workspace limits differ. Use this setup for low-volume demos. SMTP acceptance does not guarantee inbox delivery. [Gmail sending limits](https://support.google.com/mail/answer/22839)
+Remove `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, and `EMAIL_HOST_PASSWORD` after verifying the Gmail rollout. These settings are unused by the Gmail backend. For local development, leave the dummy backend selected to discard email, or use Django's in-memory backend in tests. To verify real delivery locally, set the Gmail variables in the ignored backend `.env` with a designated test mailbox.
 
-For Render, set `FRONTEND_BASE_URL` to the deployed frontend's HTTPS origin. Free Render web services block outbound port 587. This SMTP setup requires a service plan that allows that port. [Render SMTP rules](https://render.com/articles/can-i-send-email-over-smtp-from-render)
+### Manual Gmail API and Postman testing
 
-### Manual SMTP and Postman testing
-
-From `backend/`, run the smoke test with a mailbox you control. It prints `True` when the mail backend accepts the message. Check the mailbox for delivery.
+From `backend/`, with the Gmail backend explicitly selected, run the smoke test with a mailbox you control. It prints `True` when Gmail accepts the message. Check the inbox to verify delivery.
 
 ```bash
-python manage.py shell --settings=config.settings.development -c "from common.email import send_transactional_email; print(send_transactional_email(recipient='your-test-mailbox@example.com', subject='Maverick SMTP smoke test', text='SMTP smoke test', html='<p>SMTP smoke test</p>'))"
+python manage.py shell --settings=config.settings.development -c "from common.email import send_transactional_email; print(send_transactional_email(recipient='your-test-mailbox@example.com', subject='Maverick Gmail API smoke test', text='Gmail API smoke test', html='<p>Gmail API smoke test</p>'))"
 ```
 
 1. In Postman, call `GET /api/v1/auth/csrf/`, keep the cookie jar enabled, and send the returned `csrfToken` as `X-CSRFToken` on subsequent POSTs to the same origin.
@@ -137,7 +141,7 @@ python manage.py shell --settings=config.settings.development -c "from common.em
 
 Forgot requests allow 10 per hour per connection IP and 3 per hour per normalized email. Reset submissions allow 10 per hour per connection IP. The Django cache limits are process-local and best effort under concurrency. Behind a reverse proxy, the backend may see a shared proxy address. Enforce client-IP limits at the trusted ingress for a multi-worker or proxied deployment.
 
-SMTP runs synchronously with a 10-second socket timeout by default. Eligible requests can take longer because they connect to Gmail, even though the response body and status are identical for eligible and ineligible addresses within the limits. To remove provider latency from the response path, seek approval for a durable queue and worker that handle account lookup and email delivery after acknowledgement.
+Delivery runs synchronously. It may require an OAuth refresh and a send request. Gmail can throttle or reject sends, and acceptance does not guarantee inbox delivery. A timeout can leave delivery uncertain, so the backend does not replay the send. Eligible requests can take longer even though eligible and ineligible requests receive identical response bodies and statuses within the rate limits. [Gmail error handling](https://developers.google.com/workspace/gmail/api/guides/handle-errors)
 
 ## Security review snapshot
 

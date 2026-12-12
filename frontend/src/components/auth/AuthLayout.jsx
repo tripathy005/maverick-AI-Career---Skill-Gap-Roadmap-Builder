@@ -7,7 +7,7 @@ export default function AuthLayout({
   title,
   description,
   children,
-  asideTitle = 'A clearer path starts with one step.',
+  asideTitle = 'A clearer path to your target role',
 }) {
   return (
     <main className="auth-page">
@@ -24,19 +24,10 @@ export default function AuthLayout({
             <p className="eyebrow">{BRANDING.slogan}</p>
             <h1>{asideTitle}</h1>
             <p>
-              Build confidence through focused learning, practical steps and a
-              roadmap shaped around your career goals.
+              See the skills to develop, find useful learning resources, and
+              keep your next steps in view.
             </p>
           </div>
-          <div className="auth-aside-orbit" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-            <strong>+</strong>
-          </div>
-          <p className="auth-aside-footnote">
-            Career development, made more manageable.
-          </p>
         </section>
         <section className="auth-content">
           <Link to="/" className="auth-back-link">
@@ -44,7 +35,7 @@ export default function AuthLayout({
           </Link>
           <div className="auth-card">
             <div className="auth-header">
-              <p className="eyebrow">{BRANDING.name}</p>
+              <p className="eyebrow">Your account</p>
               <h2>{title}</h2>
               <p>{description}</p>
             </div>

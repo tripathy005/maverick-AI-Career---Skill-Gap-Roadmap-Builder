@@ -5,18 +5,19 @@ const allowedTypes = {
   ],
 }
 
-export const MAX_RESUME_BYTES = 5 * 1024 * 1024
+export const MAX_RESUME_BYTES = 5000000
 
 export function validateResumeFile(file, files) {
-  if (!file) return 'Select a PDF or DOCX resume.'
+  if (!file || typeof file.name !== 'string' || !Number.isFinite(file.size))
+    return 'Select a PDF or DOCX resume.'
   if (files && files.length > 1) return 'Select one resume at a time.'
-  if (file.size === 0) return 'The selected file is empty.'
+  if (file.size <= 0) return 'The selected file is empty.'
   if (file.size > MAX_RESUME_BYTES)
     return 'Resume files must be 5 MB or smaller.'
   const extension = file.name.toLowerCase().split('.').pop()
   if (!allowedTypes[extension])
     return 'Only PDF and DOCX resume files are supported.'
-  if (!allowedTypes[extension].includes(file.type))
+  if (file.type && !allowedTypes[extension].includes(file.type))
     return 'The file type does not match its extension.'
   return ''
 }

@@ -1,5 +1,5 @@
-import smtplib
-import ssl
+import base64
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from email import policy
@@ -30,8 +30,9 @@ OLD_PASSWORD = "OriginalPassphrase!7431"
 NEW_PASSWORD = "ReplacementPassphrase!8921"
 FRONTEND = "https://app.example.com"
 SENDER = "maverick-demo@gmail.com"
-APP_PASSWORD = "fake-app-password"
-SMTP_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+GMAIL_BACKEND = "common.gmail.EmailBackend"
+GMAIL_POST = "common.gmail._post"
+TOKEN = (200, b'{"access_token":"test-access-token","expires_in":3600}')
 
 
 def reset_payload(user):
@@ -46,13 +47,11 @@ def reset_payload(user):
     FRONTEND_BASE_URL=FRONTEND,
     PASSWORD_RESET_TIMEOUT=900,
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-    EMAIL_HOST="smtp.gmail.com",
-    EMAIL_PORT=587,
-    EMAIL_USE_TLS=True,
-    EMAIL_USE_SSL=False,
     EMAIL_TIMEOUT=10,
     EMAIL_HOST_USER=SENDER,
-    EMAIL_HOST_PASSWORD=APP_PASSWORD,
+    GMAIL_CLIENT_ID="test-client",
+    GMAIL_CLIENT_SECRET="test-secret",
+    GMAIL_REFRESH_TOKEN="test-refresh",
     DEFAULT_FROM_EMAIL=f"Maverick Accounts <{SENDER}>",
 )
 class PasswordRecoveryTests(TestCase):
@@ -68,26 +67,20 @@ class PasswordRecoveryTests(TestCase):
     def post(self, url, data, **kwargs):
         return self.client.post(url, data, format="json", headers=self.headers, **kwargs)
 
-    @override_settings(EMAIL_BACKEND=SMTP_BACKEND)
-    @patch("django.core.mail.backends.smtp.smtplib.SMTP")
-    def test_email_uses_registered_address_and_trusted_url_with_generic_response(self, smtp):
+    @override_settings(EMAIL_BACKEND=GMAIL_BACKEND)
+    @patch(GMAIL_POST, side_effect=[TOKEN, (200, b"")])
+    def test_email_uses_registered_address_and_trusted_url_with_generic_response(self, post):
         known = self.post(self.forgot_url, {"email": " STUDENT@EXAMPLE.COM "})
         unknown = self.post(self.forgot_url, {"email": "unknown@example.com"})
         self.assertEqual(known.status_code, 200)
         self.assertEqual(known.json(), unknown.json())
         self.assertEqual(set(known.json()), {"success", "message"})
-        smtp.assert_called_once()
-        self.assertEqual(smtp.call_args.args, ("smtp.gmail.com", 587))
-        self.assertEqual(smtp.call_args.kwargs["timeout"], 10)
-        connection = smtp.return_value
-        self.assertEqual([call[0] for call in connection.method_calls], ["starttls", "login", "sendmail", "quit"])
-        tls_context = connection.starttls.call_args.kwargs["context"]
-        self.assertEqual(tls_context.verify_mode, ssl.CERT_REQUIRED)
-        self.assertTrue(tls_context.check_hostname)
-        connection.login.assert_called_once_with(SENDER, APP_PASSWORD)
-        sender, recipients, raw_message = connection.sendmail.call_args.args
-        self.assertEqual(sender, f"Maverick Accounts <{SENDER}>")
-        self.assertEqual(recipients, [EMAIL])
+        self.assertEqual(post.call_count, 2)
+        host, path, body, headers, timeout = post.call_args.args
+        self.assertEqual((host, path), ("gmail.googleapis.com", "/gmail/v1/users/me/messages/send"))
+        self.assertEqual(headers["Authorization"], "Bearer test-access-token")
+        self.assertEqual(timeout, 10)
+        raw_message = base64.urlsafe_b64decode(json.loads(body)["raw"])
         message = BytesParser(policy=policy.default).parsebytes(raw_message)
         self.assertEqual(str(message["From"]), f"Maverick Accounts <{SENDER}>")
         self.assertEqual(str(message["To"]), EMAIL)
@@ -103,50 +96,42 @@ class PasswordRecoveryTests(TestCase):
             **data, "password": NEW_PASSWORD, "confirm_password": NEW_PASSWORD,
         }).status_code, 200)
 
-    @override_settings(EMAIL_BACKEND=SMTP_BACKEND)
+    @override_settings(EMAIL_BACKEND=GMAIL_BACKEND)
     def test_provider_failure_and_ineligible_accounts_have_same_response(self):
         self.user.is_active = False
         self.user.save(update_fields=["is_active"])
-        smtp_path = "django.core.mail.backends.smtp.smtplib.SMTP"
-        with patch(smtp_path) as smtp:
+        with patch(GMAIL_POST) as post:
             inactive = self.post(self.forgot_url, {"email": EMAIL})
             unknown = self.post(self.forgot_url, {"email": "missing@example.com"})
-            smtp.assert_not_called()
+            post.assert_not_called()
         self.user.is_active = True
         self.user.save(update_fields=["is_active"])
         self.assertEqual(inactive.json(), unknown.json())
-        detail = b"private provider detail"
-        failures = (
-            ("login", smtplib.SMTPAuthenticationError(535, detail)),
-            (None, ConnectionRefusedError(detail)),
-            (None, TimeoutError(detail)),
-            ("sendmail", smtplib.SMTPRecipientsRefused({EMAIL: (550, detail)})),
-            ("sendmail", smtplib.SMTPDataError(452, detail)),
-        )
-        for method, error in failures:
-            with self.subTest(error=type(error).__name__), patch(smtp_path) as smtp:
+        detail = b'{"error":"invalid_grant","error_description":"private provider detail"}'
+        for responses in ([(400, detail)], [TOKEN, (401, b"")], [TOKEN, (429, b"")]):
+            with self.subTest(status=responses[-1][0]), patch(GMAIL_POST, side_effect=responses) as post:
                 cache.clear()
-                operation = getattr(smtp.return_value, method) if method else smtp
-                operation.side_effect = error
                 with self.assertLogs("common.email", level="WARNING") as logs:
                     failed = self.post(self.forgot_url, {"email": EMAIL})
                 self.assertEqual(failed.status_code, 200)
                 self.assertEqual(failed.json(), unknown.json())
-                self.assertNotIn(detail.decode(), " ".join(logs.output))
-                self.assertNotIn(EMAIL, " ".join(logs.output))
-                operation.assert_called_once()
+                for secret in ("private provider detail", "test-access-token", "test-refresh", EMAIL):
+                    self.assertNotIn(secret, " ".join(logs.output))
+                    self.assertNotIn(secret, failed.content.decode())
+                self.assertEqual(post.call_count, len(responses))
 
-    @override_settings(EMAIL_BACKEND=SMTP_BACKEND)
-    @patch("django.core.mail.backends.smtp.smtplib.SMTP")
-    def test_missing_smtp_credentials_skip_delivery(self, smtp):
+    @override_settings(EMAIL_BACKEND=GMAIL_BACKEND)
+    @patch(GMAIL_POST)
+    def test_missing_gmail_credentials_skip_delivery(self, post):
         unknown = self.post(self.forgot_url, {"email": "missing@example.com"})
-        for setting in ("EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD"):
+        for setting in ("EMAIL_HOST_USER", "GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"):
+            cache.clear()
             with self.subTest(setting=setting), override_settings(**{setting: ""}):
                 with self.assertLogs("common.email", level="WARNING"):
                     response = self.post(self.forgot_url, {"email": EMAIL})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json(), unknown.json())
-        smtp.assert_not_called()
+        post.assert_not_called()
 
     def test_recovery_enforces_csrf_and_limits_accounts_and_ip_addresses(self):
         for url in (self.forgot_url, self.reset_url):

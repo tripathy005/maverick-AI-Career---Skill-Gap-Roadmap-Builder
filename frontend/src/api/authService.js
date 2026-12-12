@@ -60,3 +60,20 @@ export async function logout() {
 }
 
 export { refreshAccessToken }
+
+export async function forgotPassword(email) {
+  const token = await getCsrfToken()
+  const response = await api.post('/auth/forgot-password/', { email }, {
+    headers: { 'X-CSRFToken': token },
+  })
+  return response.data
+}
+
+export async function resetPassword(payload) {
+  const token = await getCsrfToken()
+  const response = await api.post('/auth/reset-password/', payload, {
+    headers: { 'X-CSRFToken': token },
+  })
+  clearAccessToken()
+  return response.data
+}

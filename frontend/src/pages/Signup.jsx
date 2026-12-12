@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import AuthLayout from '../components/auth/AuthLayout.jsx'
 import AuthStatusMessage from '../components/auth/AuthStatusMessage.jsx'
 import FormInput from '../components/auth/FormInput.jsx'
@@ -7,13 +7,14 @@ import LoadingButton from '../components/auth/LoadingButton.jsx'
 import PasswordInput from '../components/auth/PasswordInput.jsx'
 import PasswordRequirements from '../components/auth/PasswordRequirements.jsx'
 import { validateEmail, validatePassword } from '../utils/authValidation.js'
+import { registerAndSignIn } from '../utils/registerAndSignIn.js'
 import { getAuthErrorMessage, getFieldError } from '../utils/apiErrors.js'
 import { useAuth } from '../hooks/useAuth.js'
-import { useNavigate } from 'react-router-dom'
 
 export default function Signup() {
-  const { register } = useAuth()
+  const { register, login } = useAuth()
   const navigate = useNavigate()
+  const submitting = useRef(false)
   const [values, setValues] = useState({
     name: '',
     email: '',
@@ -30,6 +31,7 @@ export default function Signup() {
   }
   async function handleSubmit(event) {
     event.preventDefault()
+    if (submitting.current) return
     const nextErrors = {
       name: values.name.trim() ? '' : 'Full name is required.',
       email: validateEmail(values.email),
@@ -41,20 +43,33 @@ export default function Signup() {
     }
     setErrors(nextErrors)
     if (Object.values(nextErrors).some(Boolean)) return
+    submitting.current = true
     setLoading(true)
     setStatus('')
     try {
-      await register({
-        full_name: values.name.trim(),
-        email: values.email.trim(),
-        password: values.password,
-        confirm_password: values.confirm,
-      })
-      setValues({ name: '', email: '', password: '', confirm: '' })
-      navigate('/login', {
-        replace: true,
-        state: { message: 'Your account was created. Sign in to continue.' },
-      })
+      const email = values.email.trim()
+      const password = values.password
+      const signedIn = await registerAndSignIn(
+        register,
+        login,
+        {
+          full_name: values.name.trim(),
+          email,
+          password,
+          confirm_password: values.confirm,
+        },
+        () => setValues({ name: '', email: '', password: '', confirm: '' }),
+      )
+      if (signedIn) {
+        navigate('/dashboard', { replace: true })
+      } else {
+        navigate('/login', {
+          replace: true,
+          state: {
+            message: 'Your account was created, but automatic sign-in failed. Please sign in to continue.',
+          },
+        })
+      }
     } catch (error) {
       setErrors({
         name: getFieldError(error, 'full_name'),
@@ -63,8 +78,9 @@ export default function Signup() {
         confirm: getFieldError(error, 'confirm_password'),
       })
       setStatus(getAuthErrorMessage(error))
-      setValues((current) => ({ ...current, password: '', confirm: '' }))
     } finally {
+      submitting.current = false
+      setValues((current) => ({ ...current, password: '', confirm: '' }))
       setLoading(false)
     }
   }

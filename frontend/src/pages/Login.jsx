@@ -50,7 +50,7 @@ export default function Login() {
 
   return (
     <AuthLayout
-      title="Welcome back"
+      title="Sign in"
       description="Sign in to continue building your career roadmap."
     >
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
