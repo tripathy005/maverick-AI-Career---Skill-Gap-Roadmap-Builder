@@ -15,10 +15,13 @@ import os
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
+
+from common.recovery_diagnostics import LOGGER_NAME as RECOVERY_LOGGER_NAME, RecoveryEvent
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -293,6 +296,15 @@ class SafeConsoleFormatter(logging.Formatter):
 
     def format(self, record):
         message = f"{self.formatTime(record)} {record.levelname} {record.name}"
+        if record.name == RECOVERY_LOGGER_NAME:
+            event = getattr(record, "recovery_event", None)
+            recovery_id = getattr(record, "recovery_id", None)
+            provider_status = getattr(record, "provider_status", None)
+            if isinstance(event, RecoveryEvent) and isinstance(recovery_id, UUID):
+                message += f" event={event.value} request_id={recovery_id.hex}"
+                if type(provider_status) is int and 100 <= provider_status <= 599:
+                    message += f" provider_status={provider_status}"
+            return message
         status = getattr(record, "status_code", None)
         if isinstance(status, int):
             message += f" status={status}"
@@ -321,6 +333,7 @@ LOGGING = {
     },
     "root": {"handlers": ["console"], "level": log_level},
     "loggers": {
+        RECOVERY_LOGGER_NAME: {"handlers": ["console"], "propagate": False, "level": "INFO"},
         "django": {"handlers": [], "propagate": True, "level": log_level},
         "django.server": {"handlers": [], "propagate": True, "level": log_level},
     },

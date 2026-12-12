@@ -15,6 +15,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from api.exceptions import AuthThrottled
+from common.recovery_diagnostics import recovery_trace
 
 from .password_recovery import RecoveryEmailThrottle, RecoveryIPThrottle, reset_password, send_password_reset
 from .serializers import (
@@ -156,11 +157,12 @@ class ForgotPasswordView(AuthAPIView):
         throttle = RecoveryEmailThrottle(email)
         if not throttle.allow_request(request, self):
             raise AuthThrottled(throttle.scope, throttle.wait())
-        send_password_reset(email)
+        with recovery_trace() as request_id:
+            send_password_reset(email)
         return Response({
             "success": True,
             "message": "If an account exists with this email address, a password reset link will be sent.",
-        })
+        }, headers={"X-Request-ID": request_id})
 
 
 @method_decorator(csrf_protect, name="dispatch")

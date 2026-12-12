@@ -13,6 +13,8 @@ from django.core.exceptions import ValidationError
 from django.core.mail.backends.base import BaseEmailBackend
 from django.core.validators import validate_email
 
+from .recovery_diagnostics import RecoveryEvent, record
+
 BACKEND_PATH = "common.gmail.EmailBackend"
 SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 TOKEN_RESPONSE_LIMIT = 32_768
@@ -26,6 +28,25 @@ def _validate_sender(value, mailbox):
     addresses = getaddresses([value]) if "\r" not in value and "\n" not in value else []
     if len(addresses) != 1 or addresses[0][1].casefold() != mailbox.casefold():
         raise GmailDeliveryError("Gmail From address must match the configured mailbox.")
+
+
+def _validate_mailbox(mailbox, sender):
+    try:
+        validate_email(mailbox)
+    except ValidationError:
+        raise GmailDeliveryError("EMAIL_HOST_USER must be a valid Gmail mailbox address.") from None
+    _validate_sender(sender, mailbox)
+
+
+def validate_production_email(config):
+    """Validate local configuration without contacting Google."""
+    if config["EMAIL_BACKEND"] != BACKEND_PATH:
+        raise GmailDeliveryError(f"Production EMAIL_BACKEND must be {BACKEND_PATH}.")
+    required = ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN")
+    missing = [name for name in required if not config[name]]
+    if missing:
+        raise GmailDeliveryError("Missing Gmail OAuth settings: " + ", ".join(missing) + ".")
+    _validate_mailbox(config["EMAIL_HOST_USER"], config["DEFAULT_FROM_EMAIL"])
 
 
 def _post(host, path, body, headers, timeout, *, read_token=False):
@@ -54,15 +75,17 @@ class EmailBackend(BaseEmailBackend):
 
     def _mailbox(self):
         if not all((settings.GMAIL_CLIENT_ID, settings.GMAIL_CLIENT_SECRET, settings.GMAIL_REFRESH_TOKEN)):
+            record(RecoveryEvent.CONFIGURATION_REJECTED)
             raise GmailDeliveryError("Gmail OAuth credentials are incomplete.")
         if not 0 < self.timeout <= 30:
+            record(RecoveryEvent.CONFIGURATION_REJECTED)
             raise GmailDeliveryError("Gmail request timeout must be within 30 seconds.")
         mailbox = settings.EMAIL_HOST_USER
         try:
-            validate_email(mailbox)
-        except ValidationError:
-            raise GmailDeliveryError("Gmail sender mailbox is invalid.") from None
-        _validate_sender(settings.DEFAULT_FROM_EMAIL, mailbox)
+            _validate_mailbox(mailbox, settings.DEFAULT_FROM_EMAIL)
+        except GmailDeliveryError:
+            record(RecoveryEvent.SENDER_REJECTED)
+            raise
         return mailbox
 
     def _access_token(self):
@@ -70,29 +93,37 @@ class EmailBackend(BaseEmailBackend):
         if self._token and now < self._refresh_at:
             return self._token
 
-        status, payload = _post(
-            "oauth2.googleapis.com",
-            "/token",
-            urlencode({
-                "grant_type": "refresh_token",
-                "client_id": settings.GMAIL_CLIENT_ID,
-                "client_secret": settings.GMAIL_CLIENT_SECRET,
-                "refresh_token": settings.GMAIL_REFRESH_TOKEN,
-            }).encode("ascii"),
-            {"Content-Type": "application/x-www-form-urlencoded"},
-            self.timeout,
-            read_token=True,
-        )
+        record(RecoveryEvent.OAUTH_STARTED)
+        try:
+            status, payload = _post(
+                "oauth2.googleapis.com",
+                "/token",
+                urlencode({
+                    "grant_type": "refresh_token",
+                    "client_id": settings.GMAIL_CLIENT_ID,
+                    "client_secret": settings.GMAIL_CLIENT_SECRET,
+                    "refresh_token": settings.GMAIL_REFRESH_TOKEN,
+                }).encode("ascii"),
+                {"Content-Type": "application/x-www-form-urlencoded"},
+                self.timeout,
+                read_token=True,
+            )
+        except GmailDeliveryError:
+            record(RecoveryEvent.OAUTH_TRANSPORT_FAILED)
+            raise
         try:
             data = json.loads(payload) if len(payload) <= TOKEN_RESPONSE_LIMIT else None
         except (ValueError, RecursionError):
             data = None
         if status == 400 and isinstance(data, dict) and data.get("error") == "invalid_grant":
+            record(RecoveryEvent.OAUTH_INVALID_GRANT, provider_status=status)
             raise GmailDeliveryError("Gmail refresh token expired or was revoked.")
         if status != 200:
+            record(RecoveryEvent.OAUTH_REJECTED, provider_status=status)
             raise GmailDeliveryError("Gmail OAuth token request was rejected.")
 
         if not isinstance(data, dict):
+            record(RecoveryEvent.OAUTH_INVALID_RESPONSE, provider_status=status)
             raise GmailDeliveryError("Gmail OAuth returned an invalid token response.")
         token = data.get("access_token")
         expires = data.get("expires_in")
@@ -103,15 +134,22 @@ class EmailBackend(BaseEmailBackend):
             or type(expires) is not int or expires <= 0
             or not isinstance(scope, str) or set(scope.split()) != {SEND_SCOPE}
         ):
+            record(RecoveryEvent.OAUTH_INVALID_RESPONSE, provider_status=status)
             raise GmailDeliveryError("Gmail OAuth returned an invalid token or scope.")
         self._token = token
         self._refresh_at = now + max(0, min(expires, 3600) - 30)
+        record(RecoveryEvent.OAUTH_ACCEPTED, provider_status=status)
         return token
 
     def _send(self, message, mailbox):
         # Django constructs and sanitizes MIME, including attachments and alternatives.
         mime = message.message()
-        _validate_sender(str(mime["From"]), mailbox)
+        try:
+            _validate_sender(str(mime["From"]), mailbox)
+        except GmailDeliveryError:
+            record(RecoveryEvent.SENDER_REJECTED)
+            raise
+        record(RecoveryEvent.SENDER_VALIDATED)
 
         # Gmail routes by MIME headers. Use Django's recipient lists, including Bcc,
         # instead of letting extra headers override the intended delivery targets.
@@ -122,16 +160,20 @@ class EmailBackend(BaseEmailBackend):
             if recipients:
                 mime[header] = ", ".join(str(recipient) for recipient in recipients)
         raw = base64.urlsafe_b64encode(mime.as_bytes(linesep="\r\n")).decode("ascii")
-        status, _ = _post(
-            "gmail.googleapis.com",
-            "/gmail/v1/users/me/messages/send",
-            json.dumps({"raw": raw}).encode("ascii"),
-            {
-                "Authorization": f"Bearer {self._access_token()}",
-                "Content-Type": "application/json",
-            },
-            self.timeout,
-        )
+        token = self._access_token()
+        record(RecoveryEvent.GMAIL_SEND_STARTED)
+        try:
+            status, _ = _post(
+                "gmail.googleapis.com",
+                "/gmail/v1/users/me/messages/send",
+                json.dumps({"raw": raw}).encode("ascii"),
+                {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                self.timeout,
+            )
+        except GmailDeliveryError:
+            record(RecoveryEvent.GMAIL_SEND_TRANSPORT_FAILED)
+            raise
+        record(RecoveryEvent.GMAIL_SEND_RESPONSE, provider_status=status)
         if status == 401:
             self._token = None
             raise GmailDeliveryError("Gmail API authentication failed.")

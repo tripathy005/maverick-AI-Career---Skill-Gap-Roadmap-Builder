@@ -174,3 +174,41 @@ health, signup, login, refresh, recovery delivery, and 429 cooldown on the
 target hosting path with a designated test account. If the release regresses,
 roll back both services to their last known good deployments. This patch
 requires no migration or production environment change.
+
+## Verify production recovery email
+
+Before releasing this revision, verify that the Render service already has
+`EMAIL_BACKEND=common.gmail.EmailBackend`, all three `GMAIL_*` credentials,
+a valid `EMAIL_HOST_USER`, a matching `DEFAULT_FROM_EMAIL`, and one HTTPS
+`FRONTEND_BASE_URL`. Production startup now rejects a missing or alternate
+backend and invalid local Gmail configuration. The startup check validates
+settings without contacting Google.
+
+From the candidate release's `backend/` directory with Render's production
+environment available, run:
+
+```bash
+python manage.py shell --settings=config.settings.production -c "from django.conf import settings; print('Configured backend:', settings.EMAIL_BACKEND); print('Gmail settings validated locally; provider connection not tested.')"
+```
+
+This reads configuration and prints the backend class only. It sends no email,
+queries no application data, and prints no credentials or sender address.
+
+After an authorized release, submit one recovery request for a designated
+eligible test account and record the POST's `X-Request-ID`. Search Render logs
+for that ID under `maverick.recovery`.
+
+| Event | Interpretation |
+| --- | --- |
+| `backend_gmail` | The request selected the validated Gmail backend |
+| `account_eligible`, `delivery_started`, `sender_validated` | Recovery reached the mail backend with a valid sender configuration |
+| `delivery_skipped` | Eligibility or the reset-link origin prevented delivery. See the preceding event |
+| `oauth_accepted provider_status=200` | Google returned a usable OAuth credential |
+| `gmail_send_started` | Django attempted to call the Gmail send endpoint |
+| `gmail_send_response provider_status=200`, then `delivery_accepted` | Gmail accepted the message. Verify receipt separately |
+| `oauth_*failed`, `oauth_invalid_*`, `oauth_rejected`, or `delivery_failed` | Inspect the preceding fixed event and any provider status to locate the failure |
+
+A CSRF rejection or HTTP 429 occurs before this trace. A generic recovery
+HTTP 200 does not distinguish delivery from a skip or handled failure.
+Correlation IDs are safe to share with the team. Keep recovery links, email
+addresses, and credentials out of diagnostic reports.

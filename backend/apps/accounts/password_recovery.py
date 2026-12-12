@@ -14,6 +14,8 @@ from rest_framework.throttling import ScopedRateThrottle, SimpleRateThrottle
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 from common.email import send_transactional_email
+from common.gmail import BACKEND_PATH
+from common.recovery_diagnostics import RecoveryEvent, record
 
 User = get_user_model()
 
@@ -36,13 +38,31 @@ class RecoveryEmailThrottle(SimpleRateThrottle):
 
 
 def send_password_reset(email):
+    record(RecoveryEvent.BACKEND_GMAIL if settings.EMAIL_BACKEND == BACKEND_PATH else RecoveryEvent.BACKEND_OTHER)
     # Ambiguous legacy email addresses require manual recovery.
     users = list(User.objects.filter(email__iexact=email).order_by("pk")[:2])
-    if len(users) != 1 or not settings.FRONTEND_BASE_URL:
+    if len(users) != 1:
+        record(RecoveryEvent.ACCOUNT_AMBIGUOUS if users else RecoveryEvent.ACCOUNT_MISSING)
+        record(RecoveryEvent.DELIVERY_SKIPPED)
+        return
+    if not settings.FRONTEND_BASE_URL:
+        record(RecoveryEvent.FRONTEND_ORIGIN_MISSING)
+        record(RecoveryEvent.DELIVERY_SKIPPED)
         return
     user = users[0]
-    if not user.is_active or not user.has_usable_password() or user.email.casefold() != email:
+    if not user.is_active:
+        reason = RecoveryEvent.ACCOUNT_INACTIVE
+    elif not user.has_usable_password():
+        reason = RecoveryEvent.ACCOUNT_PASSWORD_UNUSABLE
+    elif user.email.casefold() != email:
+        reason = RecoveryEvent.ACCOUNT_EMAIL_MISMATCH
+    else:
+        reason = None
+    if reason:
+        record(reason)
+        record(RecoveryEvent.DELIVERY_SKIPPED)
         return
+    record(RecoveryEvent.ACCOUNT_ELIGIBLE)
 
     query = urlencode({
         "uid": urlsafe_base64_encode(force_bytes(user.pk)),

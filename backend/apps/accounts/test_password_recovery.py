@@ -22,6 +22,8 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from config.settings.base import SafeConsoleFormatter
+
 from .password_recovery import reset_password
 
 User = get_user_model()
@@ -70,11 +72,30 @@ class PasswordRecoveryTests(TestCase):
     @override_settings(EMAIL_BACKEND=GMAIL_BACKEND)
     @patch(GMAIL_POST, side_effect=[TOKEN, (200, b"")])
     def test_email_uses_registered_address_and_trusted_url_with_generic_response(self, post):
-        known = self.post(self.forgot_url, {"email": " STUDENT@EXAMPLE.COM "})
-        unknown = self.post(self.forgot_url, {"email": "unknown@example.com"})
+        with self.assertLogs("maverick.recovery", level="INFO") as known_logs:
+            known = self.post(self.forgot_url, {"email": " STUDENT@EXAMPLE.COM "})
+        with self.assertLogs("maverick.recovery", level="INFO") as unknown_logs:
+            unknown = self.post(self.forgot_url, {"email": "unknown@example.com"})
         self.assertEqual(known.status_code, 200)
         self.assertEqual(known.json(), unknown.json())
         self.assertEqual(set(known.json()), {"success", "message"})
+        self.assertEqual(
+            [entry.recovery_event for entry in known_logs.records],
+            ["backend_gmail", "account_eligible", "delivery_started", "sender_validated",
+             "oauth_started", "oauth_accepted", "gmail_send_started", "gmail_send_response",
+             "delivery_accepted"],
+        )
+        self.assertEqual(
+            [entry.recovery_event for entry in unknown_logs.records],
+            ["backend_gmail", "account_missing", "delivery_skipped"],
+        )
+        for response, logs in ((known, known_logs), (unknown, unknown_logs)):
+            self.assertEqual({entry.recovery_id.hex for entry in logs.records}, {response["X-Request-ID"]})
+        lines = "\n".join(SafeConsoleFormatter().format(entry) for entry in known_logs.records)
+        self.assertIn("event=gmail_send_response", lines)
+        self.assertIn("provider_status=200", lines)
+        for private_value in (EMAIL, SENDER, "test-access-token", "test-refresh", FRONTEND):
+            self.assertNotIn(private_value, lines)
         self.assertEqual(post.call_count, 2)
         host, path, body, headers, timeout = post.call_args.args
         self.assertEqual((host, path), ("gmail.googleapis.com", "/gmail/v1/users/me/messages/send"))
@@ -119,6 +140,26 @@ class PasswordRecoveryTests(TestCase):
                     self.assertNotIn(secret, " ".join(logs.output))
                     self.assertNotIn(secret, failed.content.decode())
                 self.assertEqual(post.call_count, len(responses))
+
+    @override_settings(EMAIL_BACKEND=GMAIL_BACKEND)
+    def test_delivery_trace_distinguishes_oauth_and_gmail_failures(self):
+        for responses, failed_event, status in (
+            ([(400, b'{"error":"invalid_grant","error_description":"private-marker"}')], "oauth_invalid_grant", 400),
+            ([TOKEN, (429, b"private-marker")], "gmail_send_response", 429),
+        ):
+            with self.subTest(event=failed_event), patch(GMAIL_POST, side_effect=responses) as post:
+                cache.clear()
+                with self.assertLogs("maverick.recovery", level="INFO") as logs:
+                    response = self.post(self.forgot_url, {"email": EMAIL})
+                self.assertEqual(response.status_code, 200)
+                events = {entry.recovery_event: entry for entry in logs.records}
+                self.assertEqual(events[failed_event].provider_status, status)
+                self.assertEqual("gmail_send_started" in events, status == 429)
+                self.assertIn("delivery_failed", events)
+                self.assertNotIn("delivery_accepted", events)
+                self.assertEqual(post.call_count, len(responses))
+                self.assertEqual({entry.recovery_id.hex for entry in logs.records}, {response["X-Request-ID"]})
+                self.assertNotIn("private-marker", "\n".join(SafeConsoleFormatter().format(entry) for entry in logs.records))
 
     @override_settings(EMAIL_BACKEND=GMAIL_BACKEND)
     @patch(GMAIL_POST)
