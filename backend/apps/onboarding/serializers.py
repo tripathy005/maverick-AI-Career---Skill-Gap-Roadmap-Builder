@@ -3,7 +3,7 @@ from unicodedata import category
 
 from rest_framework import serializers
 
-from .models import Knowledge, OnboardingProfile, PreviousProject
+from .models import Certificate, Knowledge, OnboardingProfile, PreviousProject, Resume
 from .options import DOMAIN_ROLES, PROFICIENCIES
 
 
@@ -67,6 +67,8 @@ class ProjectSerializer(StrictObjectSerializer):
 
 class ProfileSerializer(StrictObjectSerializer, serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
+    has_resume = serializers.SerializerMethodField()
+    certificate_files_count = serializers.SerializerMethodField()
     email = serializers.EmailField(source="user.email", read_only=True)
     specialization = PlainTextField(max_length=150)
     college = PlainTextField(max_length=200, required=False, allow_blank=True)
@@ -83,9 +85,15 @@ class ProfileSerializer(StrictObjectSerializer, serializers.ModelSerializer):
             "full_name", "email", "current_status", "qualification", "specialization", "college", "work_experience",
             "career_domain", "target_job_role", "career_objective", "preparation_duration", "programming_languages",
             "technical_skills", "tools_and_technologies", "has_previous_projects", "projects", "certifications",
-            "completed", "created_at", "updated_at",
+            "has_resume", "certificate_files_count", "completed", "created_at", "updated_at",
         )
         read_only_fields = ("completed", "created_at", "updated_at")
+
+    def get_has_resume(self, profile):
+        return Resume.objects.filter(user_id=profile.user_id).exists()
+
+    def get_certificate_files_count(self, profile):
+        return Certificate.objects.filter(user_id=profile.user_id).count()
 
     def get_full_name(self, profile):
         return profile.user.first_name or profile.user.get_full_name()

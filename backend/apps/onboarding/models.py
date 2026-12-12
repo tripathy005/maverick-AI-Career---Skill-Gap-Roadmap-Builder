@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
@@ -52,3 +54,37 @@ class PreviousProject(models.Model):
 
     class Meta:
         ordering = ["pk"]
+
+
+class UploadedDocument(models.Model):
+    """Metadata for a private S3 object owned by a user. The file itself lives only in S3."""
+
+    s3_key = models.CharField(max_length=512, unique=True, editable=False)
+    original_filename = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100)
+    size_bytes = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        abstract = True
+
+
+class Resume(UploadedDocument):
+    """At most one resume per user. A new upload replaces the previous one."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="resume")
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class Certificate(UploadedDocument):
+    """An uploaded certificate file. Users may add these at any time."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="certificate_files")
+
+    class Meta:
+        ordering = ["-uploaded_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "sha256"], name="onboarding_unique_certificate_file"),
+        ]
