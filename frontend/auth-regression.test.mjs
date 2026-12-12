@@ -16,6 +16,19 @@ const provider = await transformWithOxc(
   { jsx: { runtime: 'automatic' } },
 )
 const uiFixture = 'data:text/javascript,export default function Fixture(){}'
+const appUrl = new URL('./src/App.jsx', import.meta.url)
+const guardUrl = new URL('./src/routes/ProtectedRoute.jsx', import.meta.url)
+const authFixture = 'data:text/javascript,export const useAuth = () => globalThis.routeAuth'
+const routeFixtures = new Map()
+for (const url of [appUrl, guardUrl]) {
+  const source = (await readFile(url, 'utf8'))
+    .replace("from 'react'", `from '${reactFixture}'`)
+    .replace(/from '\.{1,2}\/[^']+\.jsx'/g, `from '${uiFixture}'`)
+    .replace(/from '\.{1,2}\/hooks\/useAuth\.js'/g, `from '${authFixture}'`)
+    .replace("import './App.css'", '')
+  const { code } = await transformWithOxc(source, url.pathname.split('/').at(-1), { jsx: { runtime: 'automatic' } })
+  routeFixtures.set(url.href, code)
+}
 const forgotForm = await transformWithOxc(
   (await readFile(forgotUrl, 'utf8'))
     .replace("from 'react'", `from '${reactFixture}'`)
@@ -25,6 +38,7 @@ const forgotForm = await transformWithOxc(
 )
 registerHooks({
   load(url, context, next) {
+    if (routeFixtures.has(url)) return { format: 'module', shortCircuit: true, source: routeFixtures.get(url) }
     if (url === providerUrl.href) return { format: 'module', shortCircuit: true, source: provider.code }
     if (url === forgotUrl.href) return { format: 'module', shortCircuit: true, source: forgotForm.code }
     const result = next(url, context)
@@ -57,9 +71,11 @@ globalThis.authTestHooks = {
 }
 
 const { AuthProvider } = await import('./src/context/AuthContext.jsx')
+const { default: App } = await import('./src/App.jsx')
+const { default: ProtectedRoute } = await import('./src/routes/ProtectedRoute.jsx')
 const { default: ForgotPassword } = await import('./src/pages/ForgotPassword.jsx')
 const { api, refreshAccessToken, toApiError } = await import('./src/api/apiClient.js')
-const { getAccessToken } = await import('./src/utils/session.js')
+const { clearAccessToken, getAccessToken, queueAuthRequest, setAccessToken } = await import('./src/utils/session.js')
 const { getAuthErrorMessage, getRegistrationErrorMessage, parseRetryAfter } =
   await import('./src/utils/apiErrors.js')
 const { forgotPassword, register } = await import('./src/api/authService.js')
@@ -213,12 +229,16 @@ test('logout waits for an in-flight refresh cookie and leaves no access token', 
   const refresh = deferred()
   const refreshStarted = deferred()
   const seen = []
+  setAccessToken('expired-access')
   adapter = (config) => {
     seen.push(config.url)
     if (config.url === '/auth/csrf/') return response({ csrfToken: 'fresh' })
     if (config.url === '/auth/token/refresh/') {
       refreshStarted.resolve()
       return refresh.promise
+    }
+    if (config.headers.get('Authorization') === 'Bearer expired-access') {
+      throw { config, response: { status: 401 } }
     }
     assert.equal(config.headers.get('Authorization'), 'Bearer rotated-access')
     return response({ success: true })
@@ -232,8 +252,127 @@ test('logout waits for an in-flight refresh cookie and leaves no access token', 
   refresh.resolve(response({ access: 'rotated-access' }))
   await Promise.all([pendingRefresh, logout])
   assert.equal(seen.at(-1), '/auth/logout/')
+  assert.equal(seen.filter((url) => url === '/auth/token/refresh/').length, 1)
   assert.deepEqual(state.slice(0, 2), ['unauthenticated', null])
   assert.equal(getAccessToken(), null)
+})
+
+test('logout can invalidate a valid refresh cookie even with an expired access token', async () => {
+  setAccessToken('expired')
+  let logoutAttempts = 0
+  adapter = (config) => {
+    if (config.url === '/auth/csrf/') return response({ csrfToken: 'fixture' })
+    if (config.url === '/auth/token/refresh/') return response({ access: 'new-access' })
+    assert.equal(config.url, '/auth/logout/')
+    logoutAttempts += 1
+    if (config.headers.get('Authorization') === 'Bearer expired') {
+      throw { config, response: { status: 401 } }
+    }
+    assert.equal(config.headers.get('Authorization'), 'Bearer new-access')
+    return response({ success: true })
+  }
+  await renderProvider().logout()
+  assert.equal(logoutAttempts, 2)
+  assert.equal(getAccessToken(), null)
+  assert.equal(state[0], 'unauthenticated')
+})
+
+test('root waits for startup and redirects authenticated users through the protected dashboard', () => {
+  const RootRoute = App().props.children[0].props.element.type
+  const originalPage = { deepLink: '/learning?topic=python#courses' }
+  globalThis.routeAuth = { status: 'initializing' }
+  assert.equal(RootRoute().props.to, undefined)
+  assert.notEqual(ProtectedRoute({ children: originalPage }), originalPage)
+  globalThis.routeAuth = { status: 'authenticated' }
+  assert.deepEqual(RootRoute().props, { to: '/dashboard', replace: true })
+  assert.equal(ProtectedRoute({ children: originalPage }), originalPage)
+  globalThis.routeAuth = { status: 'unauthenticated' }
+  assert.equal(RootRoute().props.to, undefined)
+  assert.deepEqual(ProtectedRoute({ children: originalPage }).props, { to: '/login', replace: true })
+})
+
+test('new page instances restore from a rotating cookie and stay signed out after logout', async () => {
+  let cookie = true
+  let rotations = 0
+  adapter = (config) => {
+    if (config.url === '/auth/csrf/') return response({ csrfToken: 'fixture' })
+    if (config.url === '/auth/token/refresh/') {
+      if (!cookie) throw { config, response: { status: 401 } }
+      return response({ access: `access-${++rotations}` })
+    }
+    if (config.url === '/auth/logout/') {
+      cookie = false
+      return response({ success: true })
+    }
+    assert.equal(config.url, '/auth/me/')
+    assert.equal(config.headers.get('Authorization'), `Bearer access-${rotations}`)
+    return response({ user: account })
+  }
+  for (const opening of ['reload', 'reopened tab', 'another tab']) {
+    clearAccessToken()
+    await renderProvider().restoreSession()
+    assert.deepEqual(state.slice(0, 2), ['authenticated', account], opening)
+  }
+  await renderProvider().logout()
+  await renderProvider().restoreSession()
+  assert.deepEqual(state.slice(0, 2), ['unauthenticated', null])
+  assert.equal(getAccessToken(), null)
+  assert.equal(rotations, 3)
+})
+
+test('temporary restore errors keep the current route available for retry', async () => {
+  adapter = (config) => { throw { config, response: { status: 503 } } }
+  await renderProvider().restoreSession()
+  assert.equal(state[0], 'unavailable')
+  assert.equal(state[2].status, 503)
+})
+
+test('concurrent requests exchange an expired bearer once before sending a protected write', async () => {
+  const payload = Buffer.from(JSON.stringify({ exp: 1 })).toString('base64url')
+  setAccessToken(`fixture.${payload}.fixture`)
+  const calls = []
+  adapter = (config) => {
+    calls.push(config.url)
+    if (config.url === '/auth/csrf/') return response({ csrfToken: 'fixture' })
+    if (config.url === '/auth/token/refresh/') return response({ access: 'replacement' })
+    assert.equal(config.headers.get('Authorization'), 'Bearer replacement')
+    return response({ success: true })
+  }
+  await Promise.all([api.get('/protected/'), api.post('/protected/', {})])
+  assert.equal(calls.filter((url) => url === '/auth/token/refresh/').length, 1)
+  assert.equal(calls.filter((url) => url === '/protected/').length, 2)
+})
+
+test('independent tab queues use the same browser lock for cookie changes', async () => {
+  const { queueAuthRequest: otherTab } = await import('./src/utils/session.js?second-tab')
+  const release = deferred()
+  const started = deferred()
+  const calls = []
+  let lockTail = Promise.resolve()
+  globalThis.navigator.locks = {
+    request(name, request) {
+      assert.equal(name, 'maverick-auth-session')
+      const result = lockTail.then(request)
+      lockTail = result.catch(() => {})
+      return result
+    },
+  }
+  try {
+    const first = queueAuthRequest(async () => {
+      calls.push('first')
+      started.resolve()
+      await release.promise
+    })
+    await started.promise
+    const second = otherTab(() => calls.push('second'))
+    await turn()
+    assert.deepEqual(calls, ['first'])
+    release.resolve()
+    await Promise.all([first, second])
+    assert.deepEqual(calls, ['first', 'second'])
+  } finally {
+    delete globalThis.navigator.locks
+  }
 })
 
 test('auth errors identify CSRF, permission, edge rejection, network and availability', () => {

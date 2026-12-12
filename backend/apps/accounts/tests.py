@@ -382,6 +382,22 @@ class AuthenticationTests(TestCase):
         self.assertEqual(BlacklistedToken.objects.filter(token__jti=refresh["jti"]).count(), 1)
         self.assertEqual(response.cookies["maverick_refresh"]["max-age"], 0)
 
+    def test_logout_rejects_access_from_a_different_cookie_session(self):
+        user = self.create_user()
+        other = get_user_model().objects.create_user(username="other-cookie-user")
+        refresh = RefreshToken.for_user(other)
+        self.client.cookies["maverick_refresh"] = str(refresh)
+        expired_context = self.client.post(
+            self.logout_url, {}, format="json",
+            headers={
+                **self.csrf_headers(),
+                "Authorization": f"Bearer {AccessToken.for_user(user)}",
+            },
+        )
+        self.assertEqual(expired_context.status_code, 401)
+        self.assertNotIn("maverick_refresh", expired_context.cookies)
+        self.assertFalse(BlacklistedToken.objects.filter(token__jti=refresh["jti"]).exists())
+
     def test_access_token_expiry_and_wrong_token_type(self):
         user = self.create_user()
         expired = AccessToken.for_user(user)

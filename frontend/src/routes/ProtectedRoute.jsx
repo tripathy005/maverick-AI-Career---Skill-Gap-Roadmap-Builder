@@ -4,13 +4,7 @@ import { useAuth } from '../hooks/useAuth.js'
 
 export default function ProtectedRoute({ children }) {
   const { status } = useAuth()
-  if (
-    status === 'initializing' ||
-    status === 'authenticating' ||
-    status === 'refreshing'
-  ) {
-    return <SessionLoader />
-  }
-  if (status !== 'authenticated') return <Navigate to="/login" replace />
-  return children
+  if (status === 'authenticated') return children
+  if (status === 'unauthenticated') return <Navigate to="/login" replace />
+  return <SessionLoader />
 }
