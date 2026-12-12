@@ -63,13 +63,13 @@ class CollectionConfig:
                 raise InvalidOperation
         except InvalidOperation:
             raise CollectionError("configuration", "APIFY_MAX_CHARGE_USD must be between 0.01 and 10.") from None
+        targets = CoverageTargets.from_environment()
         return cls(
             token, country, language,
             bounded_int("APIFY_ACTOR_TIMEOUT_SECONDS", 120, 15, 300), charge,
             bounded_int("LEARNING_RESOURCE_MAX_QUERIES", 200, 1, 1000),
             bounded_int("APIFY_MAX_RESULTS_PER_QUERY", 10, 1, 20),
-            bounded_int("LEARNING_RESOURCE_MIN_VIDEOS", 5, 5, 20),
-            bounded_int("LEARNING_RESOURCE_MIN_COURSES", 5, 5, 20),
+            targets.min_videos, targets.min_courses,
         )
 
 
@@ -83,6 +83,8 @@ def query_key(term):
 
 
 class ApifyGoogleSearch:
+    identifier_name = ACTOR_ID
+
     def __init__(self, config, deadline):
         self.config = config
         self.deadline = deadline
@@ -147,6 +149,13 @@ class ApifyGoogleSearch:
             "saveHtml": False,
             "saveHtmlToKeyValueStore": False,
             "includeUnfilteredResults": False,
+            "aiOverview": {"scrapeFullAiOverview": False},
+            "aiModeSearch": {"enableAiMode": False},
+            "geminiSearch": {"enableGemini": False},
+            "perplexitySearch": {"enablePerplexity": False},
+            "chatGptSearch": {"enableChatGpt": False},
+            "copilotSearch": {"enableCopilot": False},
+            "websiteContentScraper": {"enable": False},
         })
         run = self.run_data(response)
         poll_deadline = min(self.deadline, monotonic() + timeout + 15)
@@ -190,7 +199,22 @@ class ApifyGoogleSearch:
                     raise CollectionError("provider_response", "Apify returned an invalid organic result list.")
                 if query_key(term) in candidates:
                     results = candidates[query_key(term)]
-                    results.extend(organic[:max(0, self.config.max_results - len(results))])
+                    for entry in organic[:max(0, self.config.max_results - len(results))]:
+                        if isinstance(entry, dict):
+                            results.append({"searchQuery": row["searchQuery"], **entry})
             if len(rows) < PAGE_SIZE:
                 break
         return candidates
+
+
+@dataclass(frozen=True)
+class CoverageTargets:
+    min_videos: int
+    min_courses: int
+
+    @classmethod
+    def from_environment(cls):
+        return cls(
+            bounded_int("LEARNING_RESOURCE_MIN_VIDEOS", 5, 5, 20),
+            bounded_int("LEARNING_RESOURCE_MIN_COURSES", 5, 5, 20),
+        )

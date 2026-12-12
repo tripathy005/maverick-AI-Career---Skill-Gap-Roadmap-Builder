@@ -48,6 +48,8 @@ class ProfilePlan:
     skills: dict
     initial: tuple
     fallback: tuple
+    prefer_projects: bool = False
+    short_preparation: bool = False
 
 
 def plan_for(profile):
@@ -55,11 +57,11 @@ def plan_for(profile):
     if not role:
         return ProfilePlan("", {}, (), ())
     skills = {}
-    for entry in profile.knowledge.all():
+    for entry in sorted(profile.knowledge.all(), key=lambda item: (item.category, item.normalized_name)):
         term = TECHNICAL_TERMS.get(query_key(entry.name))
         if term:
             skills.setdefault(term, LEVELS.get(entry.proficiency, "beginner"))
-    for name in profile.tools_and_technologies:
+    for name in sorted(profile.tools_and_technologies, key=query_key):
         term = TECHNICAL_TERMS.get(query_key(name))
         if term:
             skills.setdefault(term, "beginner")
@@ -87,4 +89,4 @@ def plan_for(profile):
             Search("video", f"site:youtube.com/watch {term} {level} tutorial"),
             Search("course", f"site:coursera.org/learn {term} {level} course"),
         ))
-    return ProfilePlan(role, skills, tuple(initial), tuple(fallback))
+    return ProfilePlan(role, skills, tuple(initial), tuple(fallback), focused == "project", pace == "quick")

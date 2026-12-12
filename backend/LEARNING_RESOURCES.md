@@ -1,65 +1,151 @@
-# Learning resource collection
+# Learning resources
 
-The Django management command reads completed onboarding profiles for active accounts and sends curated technical keywords to `apify/google-search-scraper`. It uses the user's role, career domain, proficiency, tools, objective, and preparation duration to plan the searches. Arbitrary custom text stays local. YouTube and course search results are processed separately. Returned URLs are validated against platform allowlists and are never fetched by the Django collector.
+PostgreSQL serves the authenticated resource APIs. The collector reads completed onboarding profiles for active accounts and groups their searches using the stored career-domain and job-role identifiers and curated skills. Role resources are shared, while each user's recommendations are ranked for their own skills, proficiency, objective, and preparation window. A new user with completed onboarding can use the pool immediately. Recommendation reads and onboarding never start Apify.
 
-Apify accepts the search queries as newline-separated text. The collector waits for a successful run and reads the default dataset in pages. It consumes only `searchQuery.term` and `organicResults` with the original result title, description, and URL. Video playback and course enrollment are unverified. Difficulty and course pricing are inferred only from explicit result text, so either can be `unknown`. [Actor input schema](https://apify.com/apify/google-search-scraper/input-schema) · [Actor output examples](https://apify.com/apify/google-search-scraper#output) · [Apify run API](https://docs.apify.com/api/v2/actors-runs-post)
+The existing Apify adapter runs `apify/google-search-scraper` using organic results, one search page per query, and disabled AI and website content add-ons. The adapter sends allowlisted technical terms and role labels with bounded query, time, retry, and spending limits. Collection requests use the same adapter entry point. A future adapter can implement `collect(queries, charge_limit)` and supply a provider identifier. [Apify Actor input schema](https://apify.com/apify/google-search-scraper/input-schema)
 
-## Windows setup and commands
+## Database model and publication
 
-From `backend/`, activate the existing virtual environment and install the project requirements. The Apify adapter uses Python's standard HTTP library.
+- `Resource` stores one stable identity per platform and external ID, a unique canonical URL, first and last collection timestamps, and a pointer to the latest published snapshot. Videos use the YouTube video ID, playlists use a separate playlist identity and format, and courses use their approved platform and canonical path.
+- `ResourceSnapshot` stores typed title, description, format, difficulty, pricing, availability, original URL, query, and position. Its normalized JSON holds optional fields such as channel, thumbnail, duration, view count, publication date, language, instructor, certification, price, currency, and rating. Fields without evidence remain null or unknown.
+- `RoleResource` and `SkillResource` map each shared resource to applicable roles and skills. Existing `ProfileResult`, `Recommendation`, and `ProfilePublication` models retain versioned results, rank, matched skills, and the active result pointer.
+- `CollectionRun` stores provenance, mode, outcome, and a restricted organic-results audit sample. Accepted snapshots retain bounded provider fields in a separate JSON column. Original metadata is limited to 12 KB of field values per record and the run audit samples up to 100 records. Each collection clears raw payloads older than 30 days. Normalized records and recommendation history remain. Neither raw field is part of the REST or S3 dataset contract.
+- `CollectionRequest` represents shared work. `SearchSubscription` gives each requesting profile its own polling ID. A partial unique constraint prevents concurrent pending or running jobs with equivalent requirements. A PostgreSQL lease fences publication. Recommendation pointers, shared mappings, and the queued job outcome commit together on successful collection.
+
+A playlist is supplementary and contributes zero to the individual-video target. Courses may be free, paid, or unknown and can additionally be certification-oriented or project-based. The collector validates HTTPS links against platform and route allowlists and uses search metadata only. Playback, enrollment, and availability usually remain unverified.
+
+## Configuration
+
+Set `APIFY_API_TOKEN` in the ignored backend `.env`. Keep the existing Django and PostgreSQL configuration.
+
+| Variable | Default |
+| --- | --- |
+| `LEARNING_RESOURCE_STORAGE_MODE` | `s3`. Set `database` explicitly with development settings for PostgreSQL-only collection |
+| `APIFY_ACTOR_ID` | `apify/google-search-scraper` |
+| `APIFY_COUNTRY_CODE`, `APIFY_LANGUAGE_CODE` | `in`, `en` |
+| `APIFY_ACTOR_TIMEOUT_SECONDS` | 120 per Actor run |
+| `APIFY_MAX_RESULTS_PER_QUERY` | 10 organic records |
+| `APIFY_MAX_CHARGE_USD` | 0.25 total across each collection's Actor batches |
+| `LEARNING_RESOURCE_MAX_QUERIES` | 200 distinct queries per collection, including supplemental queries |
+| `LEARNING_RESOURCE_MIN_VIDEOS`, `LEARNING_RESOURCE_MIN_COURSES` | 5 each |
+| `LEARNING_RESOURCE_SEARCH_USER_LIMIT` | 3 new request subscriptions per user per rolling 24 hours |
+| `LEARNING_RESOURCE_SEARCH_GLOBAL_LIMIT` | 20 new or currently active collection jobs over a rolling 24-hour admission window |
+
+Database mode publishes relevant partial coverage and retains an earlier sufficient personalized result for the same role. S3 mode also requires `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_REGION_NAME`, `AWS_S3_LEARNING_RESOURCES_PREFIX`, and credentials from the AWS SDK chain. It preserves the strict coverage gate and private staged-object and manifest verification before activating the dataset in PostgreSQL. An S3-mode coverage failure can retain accepted snapshots for audit without exposing them in the shared pool. The REST APIs read PostgreSQL in both modes. [Private S3 storage and smoke test](DATASET_STORAGE.md)
+
+## PowerShell setup and testing
+
+Run from the repository root. Activate whichever existing virtual environment the project uses. The commands below use the backend-local environment.
 
 ```powershell
+Set-Location backend
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python -m pip check
 python manage.py check --settings=config.settings.development
 python manage.py makemigrations --check --dry-run --settings=config.settings.development
+
+# Confirm DATABASE_URL points to your intended development PostgreSQL database first.
+python manage.py migrate learning_resources --plan --settings=config.settings.development
 python manage.py migrate learning_resources --settings=config.settings.development
 ```
 
-Point the settings at the intended development database before running the migration. Configure the ignored backend `.env` with `APIFY_API_TOKEN`, `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_REGION_NAME`, and `AWS_S3_LEARNING_RESOURCES_PREFIX`. Use the AWS SDK credential chain and prefix-scoped S3 read/write permissions. The [S3 guide](DATASET_STORAGE.md) includes the exact storage-only smoke test, which creates one object and consumes no Apify credits.
-
-Optional settings and defaults are listed below.
-
-| Variable | Default |
-| --- | --- |
-| `APIFY_ACTOR_ID` | `apify/google-search-scraper` |
-| `APIFY_COUNTRY_CODE` | `in` |
-| `APIFY_LANGUAGE_CODE` | `en`, the Google interface language |
-| `APIFY_ACTOR_TIMEOUT_SECONDS` | `120` |
-| `APIFY_MAX_RESULTS_PER_QUERY` | `10` organic results consumed locally |
-| `APIFY_MAX_CHARGE_USD` | `0.25` total ceiling across planned Actor calls |
-| `LEARNING_RESOURCE_MIN_VIDEOS`, `LEARNING_RESOURCE_MIN_COURSES` | `5` each |
-| `LEARNING_RESOURCE_MAX_QUERIES` | `200` distinct initial and fallback queries combined |
+Migration `0002_shared_resources_and_search` is additive. It copies normalized fields from existing snapshots and seeds role mappings for historical published results whose onboarding version still matches. Historical snapshots for changed profiles are kept. Fresh collection can supply the current role's resources.
 
 ```powershell
+# Use this setting for local collection without AWS credentials.
+$env:LEARNING_RESOURCE_STORAGE_MODE = 'database'
 python manage.py refresh_learning_resources --check-config --settings=config.settings.development
 python manage.py refresh_learning_resources --dry-run --settings=config.settings.development
+
+# Replace 123 with an active user who has completed onboarding.
 python manage.py refresh_learning_resources --dry-run --user-id 123 --settings=config.settings.development
 python manage.py refresh_learning_resources --user-id 123 --settings=config.settings.development
+
+# Collect for all eligible users who selected this domain and role.
+python manage.py refresh_learning_resources --dry-run --career-domain software_development --job-role backend_developer --settings=config.settings.development
+python manage.py refresh_learning_resources --career-domain software_development --job-role backend_developer --settings=config.settings.development
+
+# Full refresh. This is the command for the planned 06:00 IST schedule.
 python manage.py refresh_learning_resources --settings=config.settings.development
+
+# Process up to one pending request. Repeat to process additional requests.
+python manage.py process_learning_resource_requests --settings=config.settings.development
+
+# Verify published records by resource kind and format.
+python manage.py shell --settings=config.settings.development -c "from apps.learning_resources.models import Resource; from django.db.models import Count; print(list(Resource.objects.filter(latest_snapshot__isnull=False).values('kind','latest_snapshot__content_format').annotate(total=Count('pk')).order_by('kind','latest_snapshot__content_format')))"
 ```
 
-Replace `123` with an active test account ID that has completed onboarding. The configuration check verifies local values without validating credentials or permissions against AWS or Apify. Dry runs also read and count eligible profiles and planned searches. Neither mode calls Apify or writes to S3 or PostgreSQL. Both live modes consume Apify credits and can create S3 objects. A single-user run publishes for that account alone. Use the dry-run counts to estimate billed search pages, with at most one page per query. The Actor uses pay-per-event pricing, and the collector splits the configured ceiling across planned batches of up to 25 queries. [Actor pricing](https://apify.com/apify/google-search-scraper/pricing)
+Configuration checks and dry runs make no provider requests or writes. Other collection commands may spend Apify credits. To run in S3 mode after configuring private storage and AWS credentials, set `$env:LEARNING_RESOURCE_STORAGE_MODE = 's3'` and rerun the mode check, dry run, and intended collection command. The full refresh marks pending requests complete when their requirements are already covered. Other pending jobs need the processing command. The future 06:00 IST schedule corresponds to 00:30 UTC. The schedule and automatic request execution require deployment configuration.
 
-For a completed run, inspect `<prefix>/runs/<dataset UUID>/manifest.json` in the private bucket. Each listed object was downloaded and checked against its SHA-256 digest before PostgreSQL publication. The manifest identifies the dataset and schema versions, resource counts, validation time, expected object keys, and checksums. Objects contain normalized video or course metadata and ranked associations under opaque UUID keys. Bucket retention policies govern inactive and failed-run objects.
-
-To recheck the active full dataset, run the following read-only command. It uses S3 read requests and no Apify credits. For an isolated run, replace `CollectionState.objects.get().active_run` with `CollectionRun.objects.get(pk='DATASET-UUID')` and include `CollectionRun` in the import.
+For the automated suite, provide a URL for a **dedicated PostgreSQL test server or test-only PostgreSQL instance**. The Django test runner must be able to create and drop its temporary test database. External provider requests are mocked.
 
 ```powershell
-python manage.py shell --settings=config.settings.development -c "from apps.learning_resources.models import CollectionState; from common.dataset_storage import DatasetStorage; r=CollectionState.objects.get().active_run; s=DatasetStorage.from_environment(require_credentials=True); m=s.get_verified_json(r.pk,'manifest.json',r.manifest_checksum); prefix=s.object_key(r.pk,'manifest.json').removesuffix('manifest.json'); verified=[s.get_verified_json(r.pk,key.removeprefix(prefix),digest) for key,digest in m['objects'].items()]; print(f'Verified {len(verified)} dataset objects')"
+# Set MAVERICK_TEST_DATABASE_URL to the dedicated test connection in your shell first.
+$env:DATABASE_URL = $env:MAVERICK_TEST_DATABASE_URL
+if (-not $env:DATABASE_URL) { throw 'Set MAVERICK_TEST_DATABASE_URL to a dedicated PostgreSQL test connection.' }
+python manage.py test --noinput --settings=config.settings.development
 ```
 
-## Read recommendations in Postman
+## Postman API contract
 
-Use the existing login endpoint to obtain an access token and send `Authorization: Bearer <access-token>` and `Accept: application/json`. Requests have no body.
+Set `baseUrl` to your backend URL, for example `http://127.0.0.1:8000`. Sign in using `POST {{baseUrl}}/api/v1/auth/login/` and use the existing authentication flow to obtain an access token. For resource endpoints send `Authorization: Bearer {{accessToken}}` and `Accept: application/json`. For the search POST also send `Content-Type: application/json`.
 
-```http
-GET /api/v1/resources/recommendations/
-GET /api/v1/resources/videos/?difficulty=beginner&skill=Python
-GET /api/v1/resources/courses/?pricing=free
+| Method | Path | Body | Success |
+| --- | --- | --- | --- |
+| GET | `/api/v1/resources/recommendations/` | None | 200, paginated videos and courses |
+| GET | `/api/v1/resources/videos/?resource_type=video&difficulty=beginner&skill=Python` | None | 200, paginated matches |
+| GET | `/api/v1/resources/courses/?pricing=free&platform=coursera` | None | 200, paginated matches |
+| POST | `/api/v1/resources/search/` | `{}` | 200 with recommendations if covered, or 202 with the caller's collection status |
+| GET | `/api/v1/resources/search/{{requestId}}/` | None | 200 with the caller's collection status |
+
+The three GET lists support `page` (20 results per page), `skill`, `difficulty`, `platform`, `pricing`, and `resource_type`. Values for `resource_type` are `video` (individual), `playlist`, `course`, `certification`, and `project`. Coverage counts describe the overall personalized selection before filters.
+
+Example response before any collection for a completed profile.
+
+```json
+{
+  "count": 0,
+  "next": null,
+  "previous": null,
+  "results": [],
+  "success": true,
+  "status": "pending",
+  "dataset_version": null,
+  "last_successful_refresh": null,
+  "stale": false,
+  "career_domain": "software_development",
+  "job_role": "backend_developer",
+  "video_count": 0,
+  "course_count": 0,
+  "minimum_videos": 5,
+  "minimum_courses": 5,
+  "can_request_search": true,
+  "collection_status": null
+}
 ```
 
-Responses include `status`, `dataset_version`, `last_successful_refresh`, `stale`, and DRF pagination fields. Each result includes a stable UUID, resource type, canonical URL, metadata, and matched skills. A user without a successful run receives `pending` or `insufficient_resources` and an empty result list. An older successful result remains available if refresh fails. A profile update sets `stale: true` on earlier recommendations until a successful refresh.
+When coverage is sufficient, `status` is `available`. Partial coverage after an attempt returns `insufficient_resources` with suitable stored results, if any. `collection_status` is null or the latest matching request status for this user. Each resource includes its stable ID, canonical `url`, original URL where available, type, format, platform, collection timestamps, metadata, rank, and matched skills.
 
-Publication is fenced by a database lease. The command refuses overlapping runs and can recover an expired lease after interruption. A full run switches all affected profile references and the global active dataset in one transaction. A single-user run only switches that user's reference. Existing dataset versions are retained. A changed or deactivated profile causes the publication to fail, preserving previous references. Playlists are supplementary and never count toward the minimum of five individual videos.
+Example 202 response from Search Resources. Use the returned ID for polling and reread the recommendations endpoint after completion or an insufficient result.
+
+```json
+{
+  "success": true,
+  "request_id": "b5da0e31-10a1-462a-9d96-3b023ca87594",
+  "status": "pending",
+  "created_at": "2026-12-12T06:30:00Z",
+  "started_at": null,
+  "finished_at": null
+}
+```
+
+Polling returns the same fields with status `pending`, `running`, `completed`, `insufficient_resources`, or `failed`. An equivalent repeat by the same user returns the existing polling ID. Different subscribers to the same work receive separate polling IDs.
+
+| Code | Condition |
+| --- | --- |
+| 400 | Invalid filter, malformed request, or nonempty search body |
+| 401 | Missing or invalid access token |
+| 404 | Unknown page or request ID, including an ID owned by another user |
+| 409 | `onboarding_required` on resource reads and search submission, or `profile_changed` if onboarding changes during submission |
+| 429 | Search admission or API throttle limit reached |

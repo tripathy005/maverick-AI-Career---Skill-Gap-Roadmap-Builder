@@ -102,6 +102,7 @@ INSTALLED_APPS = [
     "apps.accounts.apps.AccountsConfig",
     "apps.onboarding.apps.OnboardingConfig",
     "apps.learning_resources.apps.LearningResourcesConfig",
+    "apps.job_opportunities",
     "apps.careers.apps.CareersConfig",
     "apps.skills.apps.SkillsConfig",
     "apps.assessments.apps.AssessmentsConfig",
