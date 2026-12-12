@@ -1,12 +1,28 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "routes": [
+    {
+      "src": "^/ats-api/(health|import-cv|score-cv)$",
+      "dest": "https://ats-cv-maker-api.onrender.com/api/$1",
+      "transforms": [
+        { "type": "request.headers", "op": "delete", "target": { "key": "cookie" } },
+        { "type": "request.headers", "op": "delete", "target": { "key": "authorization" } },
+        { "type": "request.headers", "op": "delete", "target": { "key": "origin" } },
+        { "type": "request.headers", "op": "delete", "target": { "key": "referer" } },
+        { "type": "request.headers", "op": "delete", "target": { "key": "x-csrftoken" } },
+        { "type": "request.headers", "op": "delete", "target": { "key": "x-csrf-token" } },
+        { "type": "request.headers", "op": "delete", "target": { "key": "x-xsrf-token" } },
+        { "type": "response.headers", "op": "delete", "target": { "key": "set-cookie" } }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/v1/:path(.*)",
       "destination": "https://maverick-career-api.onrender.com/api/v1/:path"
     },
     {
-      "source": "/((?!api(?:/|$)).*)",
+      "source": "/((?!api(?:/|$)|ats-api(?:/|$)).*)",
       "destination": "/index.html"
     }
   ]

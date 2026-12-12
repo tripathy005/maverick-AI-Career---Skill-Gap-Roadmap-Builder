@@ -117,63 +117,60 @@ export function StatusBadge({ status }) {
 }
 
 export function AssessmentChart({ data }) {
-  const points = data
-    .map((item, index) => `${index * 25 + 5},${112 - item.score * 0.85}`)
-    .join(' ')
+  if (!data.length) return null
+
+  const first = data[0]
+  const last = data[data.length - 1]
+  const change = last.score - first.score
+  const points = data.map((item, index) => ({
+    ...item,
+    x: 4 + (index * 92) / Math.max(data.length - 1, 1),
+    y: 100 - item.score,
+  }))
+  const line = points.map(({ x, y }) => `${x},${y}`).join(' ')
+  const area = `M ${line.replaceAll(' ', ' L ')} L ${points.at(-1).x},100 L ${points[0].x},100 Z`
+
   return (
     <div className="chart-wrap">
       <div className="chart-summary">
-        <div>
-          <span className="trend-value">+20%</span>
-          <span className="trend-label">improvement over 5 weeks</span>
-        </div>
-        <span className="chart-legend">
-          <i /> Score
-        </span>
+        <strong className="trend-value">{change > 0 ? '+' : ''}{change} points</strong>
+        <span className="trend-label">{first.label} to {last.label} · {first.score}% to {last.score}%</span>
       </div>
       <div
-        className="chart"
+        className="assessment-chart"
         role="img"
-        aria-label="Illustrative assessment performance increased from 58 percent in week 1 to 78 percent in week 5."
+        aria-label={`Illustrative assessment scores: ${data.map(({ label, score }) => `${label} ${score}%`).join(', ')}`}
       >
-        <div className="chart-y-axis">
-          <span>100%</span>
-          <span>75%</span>
-          <span>50%</span>
-          <span>25%</span>
-          <span>0%</span>
+        <div className="chart-y-axis" aria-hidden="true">
+          {[100, 75, 50, 25, 0].map((tick) => <span key={tick}>{tick}%</span>)}
         </div>
-        <svg
-          viewBox="0 0 110 120"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path className="chart-area" d={`M ${points} L 105 112 L 5 112 Z`} />
-          <polyline className="chart-line" points={points} />
-          {data.map((item, index) => (
-            <circle
-              key={item.label}
-              cx={index * 25 + 5}
-              cy={112 - item.score * 0.85}
-              r="2.2"
-            >
-              <title>{`${item.label}: ${item.score}% illustrative score`}</title>
-            </circle>
+        <div className="chart-plot" aria-hidden="true">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+            {[0, 25, 50, 75, 100].map((tick) => (
+              <line key={tick} x1="0" x2="100" y1={tick} y2={tick} className="chart-gridline" vectorEffect="non-scaling-stroke" />
+            ))}
+            <path d={area} className="chart-area" />
+            <polyline points={line} className="chart-line" vectorEffect="non-scaling-stroke" />
+          </svg>
+          {points.map(({ label, score, x, y }, index) => (
+            <span
+              className={`chart-point ${index === points.length - 1 ? 'chart-point--last' : ''}`}
+              key={label}
+              style={{ left: `${x}%`, top: `${y}%` }}
+              title={`${label}: ${score}% illustrative score`}
+            />
           ))}
-        </svg>
-        <div className="chart-x-axis">
-          {data.map((item) => (
-            <span key={item.label}>{item.label}</span>
-          ))}
+        </div>
+        <div className="chart-x-axis" aria-hidden="true">
+          {data.map((item) => <span key={item.label}>{item.label}</span>)}
         </div>
       </div>
       <p className="chart-caption">
-        Scores are illustrative demo data and are not assessment results.
+        Illustrative demo scores. These are not your assessment results.
       </p>
     </div>
   )
 }
-
 export function SkillGapList({ skills }) {
   return (
     <div className="skill-list">

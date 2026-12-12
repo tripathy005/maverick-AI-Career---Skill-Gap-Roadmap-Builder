@@ -6,7 +6,7 @@ import Home from './pages/Home.jsx'
 import Login from './pages/Login.jsx'
 import Learning from './pages/Learning.jsx'
 import Jobs from './pages/Jobs.jsx'
-import Resume from './pages/Resume.jsx'
+import ResumeAnalyzer from './pages/ResumeAnalyzer.jsx'
 import Profile from './pages/Profile.jsx'
 import NotFound from './pages/NotFound.jsx'
 import Assessments from './pages/Assessments.jsx'
@@ -69,7 +69,7 @@ export default function App() {
         path="/resume"
         element={
           <ProtectedRoute>
-            <Resume />
+            <ResumeAnalyzer />
           </ProtectedRoute>
         }
       />

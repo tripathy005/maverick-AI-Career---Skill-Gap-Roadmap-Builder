@@ -66,7 +66,7 @@ const steps = [
   [
     '01',
     'Create an account',
-    'Set up your personal learning space when authentication is available.',
+    'Create an account and set up your personal learning space.',
   ],
   [
     '02',
@@ -102,11 +102,11 @@ export function HeroSection() {
         <div className="hero-copy">
           <p className="eyebrow">Career clarity, one skill at a time</p>
           <h1>
-            Discover your potential. Build your skills. Shape your career.
+            See the skills your next career step needs.
           </h1>
           <p className="hero-description">
             Identify your skill gaps, follow personalized learning roadmaps and
-            prepare for your dream job with {BRANDING.name}.
+            prepare for your target role with {BRANDING.name}.
           </p>
           <div className="hero-actions">
             <a className="button button--primary" href="/signup">
@@ -316,8 +316,7 @@ export function CTASection() {
           <p className="eyebrow">Your next chapter starts here</p>
           <h2>Ready to shape your career with more clarity?</h2>
           <p>
-            Start your learning journey when account creation is connected to
-            the backend.
+            Create an account and start building a plan for your target role.
           </p>
         </div>
         <a className="button button--light" href="/signup">
