@@ -7,6 +7,7 @@
       "transforms": [
         { "type": "request.headers", "op": "delete", "target": { "key": "cookie" } },
         { "type": "request.headers", "op": "delete", "target": { "key": "authorization" } },
+        { "type": "request.headers", "op": "delete", "target": { "key": "x-backend-origin-secret" } },
         { "type": "request.headers", "op": "delete", "target": { "key": "origin" } },
         { "type": "request.headers", "op": "delete", "target": { "key": "referer" } },
         { "type": "request.headers", "op": "delete", "target": { "key": "x-csrftoken" } },
@@ -16,8 +17,22 @@
       ]
     },
     {
-      "src": "^/api/v1/(.*)$",
-      "dest": "https://maverick-career-api.onrender.com/api/v1/$1"
+      "src": "^/api/v1/((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]*)$",
+      "dest": "https://maverick-career-api.onrender.com/api/v1/$1",
+      "transforms": [
+        {
+          "type": "request.headers",
+          "op": "set",
+          "target": { "key": "x-backend-origin-secret" },
+          "args": "${BACKEND_ORIGIN_SECRET}",
+          "env": ["BACKEND_ORIGIN_SECRET"]
+        },
+        {
+          "type": "response.headers",
+          "op": "delete",
+          "target": { "key": "x-backend-origin-secret" }
+        }
+      ]
     },
     { "handle": "filesystem" },
     {
