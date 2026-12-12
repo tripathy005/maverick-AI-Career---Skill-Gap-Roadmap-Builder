@@ -284,11 +284,10 @@ test('Vercel routes preserve API slashes, filesystem priority, and ATS isolation
   assert.equal('/ats-api/score-cv'.replace(new RegExp(ats.src), ats.dest),
     'https://ats-cv-maker-api.onrender.com/api/score-cv')
   const stripped = ats.transforms.map(({ type, op, target }) => [type, op, target.key])
-  for (const header of ['cookie', 'authorization', 'x-csrftoken', 'x-csrf-token', 'x-xsrf-token']) {
+  for (const header of ['cookie', 'authorization', 'x-backend-origin-secret', 'x-csrftoken', 'x-csrf-token', 'x-xsrf-token']) {
     assert.ok(stripped.some(([type, op, key]) => type === 'request.headers' && op === 'delete' && key === header))
   }
   assert.ok(stripped.some(([type, op, key]) => type === 'response.headers' && op === 'delete' && key === 'set-cookie'))
-  assert.equal(api.transforms, undefined)
   assert.equal(filesystem.handle, 'filesystem')
   assert.match('/dashboard/settings', new RegExp(spa.src))
   for (const pathname of [auth, '/ats-api/unknown', '/assets/index.js']) {

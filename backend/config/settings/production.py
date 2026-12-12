@@ -5,6 +5,7 @@ import os
 from django.core.exceptions import ImproperlyConfigured
 
 from common.gmail import GmailDeliveryError, validate_production_email
+from common.origin_protection import validate_origin_secret
 
 from .base import *  # noqa: F403
 from .base import allowed_hosts, allowed_origins
@@ -24,6 +25,7 @@ CSRF_TRUSTED_ORIGINS = allowed_origins("DJANGO_CSRF_TRUSTED_ORIGINS", https_only
 
 MIDDLEWARE = [
     MIDDLEWARE[0],
+    "common.origin_protection.BackendOriginMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     *MIDDLEWARE[1:],
 ]
@@ -50,6 +52,11 @@ def env_flag(name):
     if value not in {"true", "false"}:
         raise ImproperlyConfigured(f"{name} must be true or false.")
     return value == "true"
+
+
+BACKEND_ORIGIN_PROTECTION_ENABLED = env_flag("BACKEND_ORIGIN_PROTECTION_ENABLED")
+BACKEND_ORIGIN_SECRET = os.environ.get("BACKEND_ORIGIN_SECRET", "")
+validate_origin_secret(BACKEND_ORIGIN_SECRET, enabled=BACKEND_ORIGIN_PROTECTION_ENABLED)
 
 
 # Render redirects at the public edge. Enable Django redirects only when
