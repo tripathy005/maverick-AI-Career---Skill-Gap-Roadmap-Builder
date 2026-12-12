@@ -16,7 +16,7 @@ For a selected Actor, verify its official ID, input and dataset schemas, locatio
 - `JobRun` records independent outcomes and statistics. A PostgreSQL lease prevents overlapping job collections, and one transaction publishes updates, mappings, recommendation versions, and the queued request outcome. External requests occur outside the publication transaction.
 - `JobRequest` deduplicates active work with equivalent requirements. `JobSubscription` gives each requester a private polling ID. The queue worker checks for sufficient fresh jobs before collecting.
 - Freshness is based on collection time. Stale jobs are labeled and do not satisfy the fresh coverage threshold. Explicit provider expiry and passed application deadlines exclude listings from normal reads. Absence in a later search does not expire a job. Date-only deadlines use the end of the stated UTC date. Unknown availability stays unknown. The backend does not visit application URLs or verify open positions.
-- Learning-resource listings continue to read PostgreSQL, with the same database-only and optional private S3 modes. See [Learning resources](LEARNING_RESOURCES.md).
+- Learning-resource listings continue to read PostgreSQL, which are stored only in PostgreSQL. See [Learning resources](LEARNING_RESOURCES.md).
 
 ## Environment variables
 
@@ -32,7 +32,6 @@ For a selected Actor, verify its official ID, input and dataset schemas, locatio
 | `JOB_MAX_CHARGE_USD` | 0.25 per collection, shared by query phases |
 | `JOB_TIMEOUT_SECONDS` | 120 seconds per collection |
 | `JOB_SEARCH_USER_LIMIT`, `JOB_SEARCH_GLOBAL_LIMIT` | 3 new subscriptions per user and 20 recent or active jobs globally |
-| `LEARNING_RESOURCE_STORAGE_MODE` | Set `database` for the learning-resource database-only workflow in development |
 
 ## PowerShell
 
@@ -65,7 +64,6 @@ python manage.py process_job_collection_requests --settings=config.settings.deve
 python manage.py shell --settings=config.settings.development -c "from apps.job_opportunities.models import Job, JobRun; print(Job.objects.count()); print(list(JobRun.objects.order_by('-started_at').values('id','status','job_count','query_count')[:5]))"
 
 # The future 06:00 IST workflow runs these independently (00:30 UTC).
-$env:LEARNING_RESOURCE_STORAGE_MODE = 'database'
 python manage.py refresh_learning_resources --settings=config.settings.development
 python manage.py refresh_job_opportunities --settings=config.settings.development
 

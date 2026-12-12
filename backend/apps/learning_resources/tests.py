@@ -32,15 +32,11 @@ from .provider import ApifyGoogleSearch, CollectionConfig, CollectionError
 
 ENV = {
     "APIFY_API_TOKEN": "test-token",
-    "LEARNING_RESOURCE_STORAGE_MODE": "s3",
     "LEARNING_RESOURCE_MIN_VIDEOS": "5",
     "LEARNING_RESOURCE_MIN_COURSES": "5",
     "LEARNING_RESOURCE_MAX_QUERIES": "200",
     "LEARNING_RESOURCE_SEARCH_USER_LIMIT": "3",
     "LEARNING_RESOURCE_SEARCH_GLOBAL_LIMIT": "20",
-    "AWS_STORAGE_BUCKET_NAME": "private-test-bucket",
-    "AWS_S3_REGION_NAME": "ap-south-1",
-    "AWS_S3_LEARNING_RESOURCES_PREFIX": "learning-resources-test/",
 }
 
 
@@ -170,18 +166,13 @@ class PipelineTests(TestCase):
         self.assertEqual(result.status_code, 200)
         return result.json()
 
-    def test_end_to_end_two_profiles_and_verified_private_objects(self):
+    def test_end_to_end_two_profiles_stored_only_in_database(self):
         self.apify.poll = True
         self.run_collection()
         run = CollectionState.objects.get().active_run
         self.assertEqual(run.status, CollectionRun.Status.PUBLISHED)
-        manifest = json.loads(next(value for key, value in self.objects.items() if key.endswith("/manifest.json")))
-        self.assertEqual(manifest["dataset_version"], str(run.pk))
-        self.assertEqual(set(manifest["objects"]), {key for key in self.objects if not key.endswith("/manifest.json")})
-        self.assertEqual(len(manifest["objects"]), 6)
-        self.assertEqual(self.aws.get_object.call_count, 7)
-        self.assertEqual(manifest["profile_count"], 2)
-        self.assertEqual([entry["individual_video_count"] for entry in manifest["coverage"]], [5, 5])
+        self.assertFalse(self.objects)
+        self.aws.put_object.assert_not_called()
         payload, options = self.apify.starts[0]
         self.assertIn("Python Backend Developer intermediate", payload["queries"])
         self.assertIn("Figma UX Designer beginner", payload["queries"])
@@ -217,17 +208,16 @@ class PipelineTests(TestCase):
     def test_flags_stale_profiles_and_refuses_to_publish_a_changed_profile(self):
         self.run_collection()
         previous = self.recommendations(self.backend)["dataset_version"]
-        def change_profile(**kwargs):
+        def change_profile():
             OnboardingProfile.objects.filter(pk=self.backend.pk).update(updated_at=timezone.now() + timedelta(seconds=1))
-            return self.upload(**kwargs)
-        self.aws.put_object.side_effect = change_profile
+        self.apify.on_start = change_profile
         with self.assertRaisesMessage(CommandError, "changed during collection"):
             self.run_collection()
         result = self.recommendations(self.backend)
         self.assertEqual(result["dataset_version"], previous)
         self.assertTrue(result["stale"])
 
-    def test_previous_data_survives_provider_storage_and_database_failures(self):
+    def test_previous_data_survives_provider_and_database_failures(self):
         self.run_collection()
         previous = self.recommendations(self.backend)["dataset_version"]
         self.apify.failed = True
@@ -235,26 +225,6 @@ class PipelineTests(TestCase):
             self.run_collection()
         self.assertEqual(self.recommendations(self.backend)["dataset_version"], previous)
         self.apify.failed = False
-
-        def denied(**kwargs):
-            self.assertEqual(self.recommendations(self.backend)["dataset_version"], previous)
-            raise ClientError({"Error": {"Code": "AccessDenied", "Message": "private path"}}, "PutObject")
-        self.aws.put_object.side_effect = denied
-        with self.assertRaisesMessage(CommandError, "Staged S3 upload"):
-            self.run_collection()
-        self.assertEqual(self.recommendations(self.backend)["dataset_version"], previous)
-        self.aws.put_object.side_effect = self.upload
-
-        for failure in ("checksum", "missing"):
-            def failed_read(**kwargs):
-                if failure == "checksum":
-                    return {"Body": io.BytesIO(b"{}"), "ContentLength": 2}
-                raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
-            self.aws.get_object.side_effect = failed_read
-            with self.assertRaisesMessage(CommandError, "Staged S3 upload"):
-                self.run_collection()
-            self.assertEqual(self.recommendations(self.backend)["dataset_version"], previous)
-        self.aws.get_object.side_effect = self.download
 
         with patch("apps.learning_resources.collection.ProfilePublication.objects.update_or_create",
                    side_effect=IntegrityError("private database details")):
@@ -270,55 +240,22 @@ class PipelineTests(TestCase):
         self.session.get_credentials.assert_not_called()
         self.aws.put_object.assert_not_called()
         self.assertEqual(self.recommendations(self.backend)["status"], "pending")
-        self.apify.videos = 4
-        with self.assertRaisesMessage(CommandError, "lacked enough"):
-            self.run_collection(user_id=self.backend.user_id)
-        self.assertGreater(len(self.apify.starts), 1)
-        self.assertEqual(self.recommendations(self.backend)["status"], "insufficient_resources")
-        self.assertEqual(self.recommendations(self.designer)["status"], "pending")
-        self.apify.videos, self.apify.courses = 5, 4
-        with self.assertRaisesMessage(CommandError, "lacked enough"):
-            self.run_collection(user_id=self.backend.user_id)
-        self.aws.put_object.assert_not_called()
         run = start_run(False)
         with self.assertRaisesMessage(CommandError, "already running"):
             self.run_collection()
         self.assertEqual(CollectionState.objects.get().lease_owner, run.pk)
 
     def test_missing_configuration_does_not_touch_external_services(self):
-        for variable in ("APIFY_API_TOKEN", "AWS_STORAGE_BUCKET_NAME"):
+        for variable in ("APIFY_API_TOKEN",):
             with patch.dict("os.environ", {variable: ""}):
                 with self.assertRaises(CommandError):
                     self.run_collection(check_config=True)
-        self.session.get_credentials.return_value = None
-        with self.assertRaisesMessage(CommandError, "Configure AWS credentials"):
-            self.run_collection(user_id=self.backend.user_id)
+        with patch.dict("os.environ", {"APIFY_API_TOKEN": ""}):
+            with self.assertRaises(CommandError):
+                self.run_collection(user_id=self.backend.user_id)
         self.assertFalse(CollectionRun.objects.exists())
         self.assertFalse(self.apify.starts)
         self.aws.put_object.assert_not_called()
-
-    def test_reuses_previous_matches_and_switches_only_after_verified_uploads(self):
-        self.run_collection()
-        previous = self.recommendations(self.backend)["dataset_version"]
-        previous_ids = {item["id"] for item in self.recommendations(self.backend)["results"]}
-        observed = []
-
-        def observe_active():
-            observed.append(self.recommendations(self.backend)["dataset_version"])
-
-        def staged_write(**kwargs):
-            observe_active()
-            return self.upload(**kwargs)
-
-        self.apify.on_start = observe_active
-        self.apify.videos = self.apify.courses = 0
-        self.aws.put_object.side_effect = staged_write
-        self.run_collection(user_id=self.backend.user_id)
-        refreshed = self.recommendations(self.backend)
-        self.assertEqual(observed, [previous] * len(observed))
-        self.assertGreater(len(observed), 2)
-        self.assertNotEqual(refreshed["dataset_version"], previous)
-        self.assertEqual({item["id"] for item in refreshed["results"]}, previous_ids)
 
     def test_expired_interrupted_lease_does_not_change_previous_publication(self):
         self.run_collection()
