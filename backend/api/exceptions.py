@@ -10,6 +10,21 @@ from rest_framework.views import exception_handler
 
 auth_logger = logging.getLogger("maverick.auth")
 
+AUTH_THROTTLE_CATEGORIES = {
+    "auth_forgot_password": "forgot_ip",
+    "auth_forgot_password_email": "forgot_email",
+    "auth_reset_password": "reset_ip",
+    "auth_register": "register",
+    "auth_login": "login",
+    "auth_refresh": "refresh",
+}
+
+
+class AuthThrottled(Throttled):
+    def __init__(self, scope, wait=None):
+        self.category = AUTH_THROTTLE_CATEGORIES.get(scope, "auth_rate_limited")
+        super().__init__(wait=wait)
+
 
 def _record_forbidden(response, public_code, category):
     request_id = uuid4().hex
@@ -40,11 +55,31 @@ def safe_api_exception_handler(exc, context):
             headers=response.headers,
         )
     if isinstance(exc, Throttled):
-        return Response(
+        rejection = Response(
             {"success": False, "message": "Too many requests. Please try again later."},
             status=status.HTTP_429_TOO_MANY_REQUESTS,
             headers=response.headers,
         )
+        if isinstance(exc, AuthThrottled):
+            request = context.get("request")
+            meta = request.META if request is not None else {}
+            peer = meta.get("REMOTE_ADDR")
+            request_id = uuid4().hex
+            rejection["X-Request-ID"] = request_id
+            auth_logger.warning(
+                "Authentication request rate limited.",
+                extra={
+                    "request_id": request_id,
+                    "auth_category": exc.category,
+                    "status_code": 429,
+                    "retry_wait": exc.wait,
+                    "peer_kind": "loopback" if peer in ("127.0.0.1", "::1") else (
+                        "present" if peer else "missing"
+                    ),
+                    "forwarded_present": bool(meta.get("HTTP_X_FORWARDED_FOR")),
+                },
+            )
+        return rejection
     if response.status_code == status.HTTP_403_FORBIDDEN:
         return _record_forbidden(response, "permission_denied", "permission_denied")
     return response

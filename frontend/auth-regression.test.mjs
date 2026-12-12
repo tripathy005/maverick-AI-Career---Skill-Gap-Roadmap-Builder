@@ -6,6 +6,7 @@ import axios from 'axios'
 import { transformWithOxc } from 'vite'
 
 const providerUrl = new URL('./src/context/AuthContext.jsx', import.meta.url)
+const forgotUrl = new URL('./src/pages/ForgotPassword.jsx', import.meta.url)
 const reactFixture = 'data:text/javascript,' + encodeURIComponent(`
   export const {useCallback,useEffect,useMemo,useRef,useState} = globalThis.authTestHooks
 `)
@@ -14,9 +15,18 @@ const provider = await transformWithOxc(
   'AuthContext.jsx',
   { jsx: { runtime: 'automatic' } },
 )
+const uiFixture = 'data:text/javascript,export default function Fixture(){}'
+const forgotForm = await transformWithOxc(
+  (await readFile(forgotUrl, 'utf8'))
+    .replace("from 'react'", `from '${reactFixture}'`)
+    .replace(/from '\.\.\/components\/auth\/[^']+'/g, `from '${uiFixture}'`),
+  'ForgotPassword.jsx',
+  { jsx: { runtime: 'automatic' } },
+)
 registerHooks({
   load(url, context, next) {
     if (url === providerUrl.href) return { format: 'module', shortCircuit: true, source: provider.code }
+    if (url === forgotUrl.href) return { format: 'module', shortCircuit: true, source: forgotForm.code }
     const result = next(url, context)
     return url.endsWith('/apiClient.js')
       ? {
@@ -34,24 +44,109 @@ globalThis.window = { location: { origin: 'https://app.example.test' } }
 let adapter
 axios.defaults.adapter = async (config) => adapter(config)
 let state
+let initialState = []
 globalThis.authTestHooks = {
   useCallback: (callback) => callback,
   useEffect: () => {},
   useMemo: (callback) => callback(),
   useRef: (current) => ({ current }),
   useState: (initial) => {
-    const index = state.push(initial) - 1
-    return [initial, (value) => { state[index] = value }]
+    const index = state.push(initialState[state.length] ?? initial) - 1
+    return [state[index], (value) => { state[index] = value }]
   },
 }
 
 const { AuthProvider } = await import('./src/context/AuthContext.jsx')
+const { default: ForgotPassword } = await import('./src/pages/ForgotPassword.jsx')
 const { api, refreshAccessToken, toApiError } = await import('./src/api/apiClient.js')
 const { getAccessToken } = await import('./src/utils/session.js')
-const { getAuthErrorMessage } = await import('./src/utils/apiErrors.js')
+const { getAuthErrorMessage, getRegistrationErrorMessage, parseRetryAfter } =
+  await import('./src/utils/apiErrors.js')
+const { forgotPassword, register } = await import('./src/api/authService.js')
 const response = (data) => ({ data, status: 200 })
 const turn = () => new Promise((resolve) => setImmediate(resolve))
 const account = { id: 2 }
+
+test('Retry-After accepts seconds and HTTP dates, and rejects invalid values', () => {
+  const now = Date.UTC(2026, 11, 12, 10, 0, 0)
+  assert.equal(parseRetryAfter('60', now), 60)
+  assert.equal(parseRetryAfter(new Date(now + 12000).toUTCString(), now), 12)
+  for (const value of [undefined, '', 'broken', '0', '-5', '1.5', '9999999999999999999']) {
+    assert.equal(parseRetryAfter(value, now), null)
+  }
+  assert.equal(parseRetryAfter(new Date(now - 1000).toUTCString(), now), null)
+})
+
+test('recovery preserves the cooldown header without replaying its POST', async () => {
+  const calls = []
+  adapter = (config) => {
+    calls.push(config.url)
+    if (config.method === 'get') return response({ csrfToken: 'fixture' })
+    throw { config, response: { status: 429, headers: { 'retry-after': '45' } } }
+  }
+  await assert.rejects(forgotPassword('user@example.test'), (error) => error.retryAfter === 45)
+  assert.deepEqual(calls, ['/auth/csrf/', '/auth/forgot-password/'])
+})
+
+test('recovery form suppresses duplicate submissions and displays the server cooldown', async () => {
+  const requestStarted = deferred()
+  const releaseRequest = deferred()
+  let posts = 0
+  adapter = async (config) => {
+    if (config.method === 'get') return response({ csrfToken: 'fixture' })
+    posts += 1
+    requestStarted.resolve()
+    await releaseRequest.promise
+    throw { config, response: { status: 429, headers: { 'retry-after': '45' } } }
+  }
+  state = []
+  initialState = ['fixture@example.test']
+  try {
+    const submit = ForgotPassword().props.children.props.onSubmit
+    const event = { preventDefault() {} }
+    const first = submit(event)
+    await requestStarted.promise
+    await submit(event)
+    releaseRequest.resolve()
+    await first
+    await submit(event)
+    assert.equal(posts, 1)
+    initialState = state
+    state = []
+    const button = ForgotPassword().props.children.props.children[2]
+    assert.equal(button.props.disabled, true)
+    assert.equal(button.props.children, 'Try again in 45s')
+  } finally {
+    initialState = []
+  }
+})
+
+test('registration proceeds during an unresolved refresh and a timeout is not replayed', async () => {
+  const pending = deferred()
+  const started = deferred()
+  let registrations = 0
+  adapter = (config) => {
+    if (config.url === '/auth/csrf/') return response({ csrfToken: 'fixture' })
+    if (config.url === '/auth/token/refresh/') {
+      started.resolve()
+      return pending.promise
+    }
+    assert.equal(config.url, '/auth/register/')
+    registrations += 1
+    if (registrations === 1) return response({ success: true })
+    throw { config, code: 'ECONNABORTED' }
+  }
+  const refresh = refreshAccessToken()
+  await started.promise
+  assert.deepEqual(await register({}), { success: true })
+  await assert.rejects(register({}), (error) => {
+    assert.match(getRegistrationErrorMessage(error), /may have completed/)
+    return error.code === 'ECONNABORTED'
+  })
+  assert.equal(registrations, 2)
+  pending.resolve(response({ access: 'refreshed' }))
+  await refresh
+})
 
 function deferred() {
   let resolve

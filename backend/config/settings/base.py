@@ -127,7 +127,7 @@ ROOT_URLCONF = 'config.urls'
 
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
-CORS_EXPOSE_HEADERS = ["X-Request-ID", "X-Auth-Error"]
+CORS_EXPOSE_HEADERS = ["X-Request-ID", "X-Auth-Error", "Retry-After"]
 CORS_ALLOW_HEADERS = [
     "accept", "authorization", "content-type", "origin", "user-agent",
     "x-csrftoken", "x-requested-with",
@@ -298,6 +298,11 @@ class SafeConsoleFormatter(logging.Formatter):
             message += f" status={status}"
         if record.name == "maverick.auth":
             message += f" category={record.auth_category} request_id={record.request_id}"
+            if status == 429:
+                message += (
+                    f" retry_wait={record.retry_wait} peer={record.peer_kind}"
+                    f" forwarded_present={record.forwarded_present}"
+                )
         if record.exc_info and isinstance(record.exc_info[0], type):
             message += f" exception={record.exc_info[0].__name__}"
         return message

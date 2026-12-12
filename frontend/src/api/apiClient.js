@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { getAuthErrorKind } from '../utils/apiErrors.js'
+import { getAuthErrorKind, parseRetryAfter } from '../utils/apiErrors.js'
 import {
   clearAccessToken,
   getAccessToken,
@@ -77,6 +77,9 @@ export function toApiError(error) {
   apiError.name = 'ApiError'
   apiError.status = response?.status
   apiError.kind = getAuthErrorKind(response?.status, response?.headers?.['x-auth-error'])
+  if (response?.status === 429) {
+    apiError.retryAfter = parseRetryAfter(response.headers?.['retry-after'])
+  }
   const requestId = response?.headers?.['x-request-id']
   if (typeof requestId === 'string' && /^[a-f0-9]{32}$/.test(requestId)) {
     apiError.requestId = requestId

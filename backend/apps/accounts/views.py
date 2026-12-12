@@ -14,6 +14,8 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from api.exceptions import AuthThrottled
+
 from .password_recovery import RecoveryEmailThrottle, RecoveryIPThrottle, reset_password, send_password_reset
 from .serializers import (
     AccountTokenRefreshSerializer,
@@ -51,6 +53,9 @@ class AuthAPIView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
+
+    def throttled(self, request, wait):
+        raise AuthThrottled(getattr(self, "throttle_scope", None), wait)
 
 
 class RegisterView(AuthAPIView):
@@ -150,7 +155,7 @@ class ForgotPasswordView(AuthAPIView):
         email = serializer.validated_data["email"]
         throttle = RecoveryEmailThrottle(email)
         if not throttle.allow_request(request, self):
-            self.throttled(request, throttle.wait())
+            raise AuthThrottled(throttle.scope, throttle.wait())
         send_password_reset(email)
         return Response({
             "success": True,

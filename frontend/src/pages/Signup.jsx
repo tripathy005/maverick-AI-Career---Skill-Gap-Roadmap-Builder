@@ -8,7 +8,7 @@ import PasswordInput from '../components/auth/PasswordInput.jsx'
 import PasswordRequirements from '../components/auth/PasswordRequirements.jsx'
 import { validateEmail, validatePassword } from '../utils/authValidation.js'
 import { registerAndSignIn } from '../utils/registerAndSignIn.js'
-import { getAuthErrorMessage, getFieldError } from '../utils/apiErrors.js'
+import { getRegistrationErrorMessage, getFieldError } from '../utils/apiErrors.js'
 import { useAuth } from '../hooks/useAuth.js'
 
 export default function Signup() {
@@ -77,7 +77,7 @@ export default function Signup() {
         password: getFieldError(error, 'password'),
         confirm: getFieldError(error, 'confirm_password'),
       })
-      setStatus(getAuthErrorMessage(error))
+      setStatus(getRegistrationErrorMessage(error))
     } finally {
       submitting.current = false
       setValues((current) => ({ ...current, password: '', confirm: '' }))
