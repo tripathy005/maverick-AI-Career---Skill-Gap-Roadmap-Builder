@@ -61,6 +61,35 @@ Production settings force secure cookies. Keep CORS and CSRF origins explicit;
 do not use wildcard origins with credentials. `DATABASE_URL` must point to the
 approved production Neon database, not the development database.
 
+## Hosted authentication routing
+
+Set Vercel's build-time `VITE_API_BASE_URL=/api/v1`. The browser sends requests
+to its current Vercel origin, and `frontend/vercel.json` forwards them to Render
+with their original API path and trailing slash. Vercel serves existing static
+files before using the React fallback for application routes. The separate
+`/ats-api/` route strips cookies, authorization, and CSRF headers before sending
+requests to the ATS provider, and discards that provider's cookie responses.
+
+On Render, set `DJANGO_ALLOWED_HOSTS` to the actual upstream host Django receives
+and include only any additional host that routing verification shows is needed.
+Set `DJANGO_CORS_ALLOWED_ORIGINS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, and
+`FRONTEND_BASE_URL` to the canonical HTTPS frontend origin as shown above.
+Leave `CSRF_COOKIE_DOMAIN` and `AUTH_COOKIE_DOMAIN` unset for host-only cookies.
+Keep the deployed Secure and HttpOnly settings. The app defaults to
+`CSRF_COOKIE_SAMESITE=None` and `AUTH_COOKIE_SAMESITE=None`. Preserve those values
+until the hosted topology has been verified across supported browsers. Keep
+`DJANGO_SECURE_SSL_REDIRECT=false` and `DJANGO_TRUST_X_FORWARDED_PROTO=false` for
+the documented edge TLS mode. Change proxy trust only after verifying that the
+trusted proxy overwrites the protocol header.
+
+In a preview, check sign-in, refresh, sign-out, password recovery with a test
+account, direct navigation to a protected route, and that the ATS upstream sees
+no Maverick credentials. Verify with third-party cookies blocked. For a 403,
+record only the request path, status, timestamp, and `X-Request-ID` when present.
+Render logs use that ID to distinguish CSRF origin, cookie, and token failures
+from permission rejections. Keep request bodies, cookies, token headers, and
+reset links out of diagnostics.
+
 Follow the [Gmail OAuth setup](AUTHENTICATION.md#gmail-api-setup), then enter the mail
 variables on the Render service's **Environment** page. Coordinate the environment
 change with deploying the revision containing `common.gmail.EmailBackend`.

@@ -1,7 +1,11 @@
 import axios from 'axios'
+import { getAuthErrorKind } from '../utils/apiErrors.js'
 import {
   clearAccessToken,
   getAccessToken,
+  getSessionGeneration,
+  isSessionChanging,
+  queueAuthRequest,
   setAccessToken,
 } from '../utils/session.js'
 
@@ -48,7 +52,6 @@ const refreshClient = axios.create({
   responseType: 'json',
 })
 
-let csrfToken = null
 let refreshPromise = null
 
 function isAuthPath(url = '') {
@@ -73,6 +76,11 @@ export function toApiError(error) {
   )
   apiError.name = 'ApiError'
   apiError.status = response?.status
+  apiError.kind = getAuthErrorKind(response?.status, response?.headers?.['x-auth-error'])
+  const requestId = response?.headers?.['x-request-id']
+  if (typeof requestId === 'string' && /^[a-f0-9]{32}$/.test(requestId)) {
+    apiError.requestId = requestId
+  }
   apiError.fieldErrors = data?.errors || {}
   apiError.code = error.code
   return apiError
@@ -82,13 +90,14 @@ export async function getCsrfToken() {
   const response = await api.get('/auth/csrf/')
   if (!response.data?.csrfToken)
     throw new Error('The security token response was invalid.')
-  csrfToken = response.data.csrfToken
-  return csrfToken
+  return response.data.csrfToken
 }
 
 export async function refreshAccessToken() {
+  if (isSessionChanging()) throw new Error('The session is changing.')
   if (refreshPromise) return refreshPromise
-  refreshPromise = (async () => {
+  const generation = getSessionGeneration()
+  refreshPromise = queueAuthRequest(async () => {
     const token = await getCsrfToken()
     const response = await refreshClient.post(
       '/auth/token/refresh/',
@@ -99,9 +108,9 @@ export async function refreshAccessToken() {
       throw new Error('The session response was invalid.')
     setAccessToken(response.data.access)
     return response.data.access
-  })()
+  })
     .catch((error) => {
-      clearAccessToken()
+      if (generation === getSessionGeneration()) clearAccessToken()
       throw toApiError(error)
     })
     .finally(() => {
@@ -113,6 +122,7 @@ export async function refreshAccessToken() {
 api.interceptors.request.use((config) => {
   const requestUrl = new URL(api.getUri(config), window.location.origin)
   if (requestUrl.origin !== apiOrigin) return config
+  config._sessionGeneration = getSessionGeneration()
   const token = getAccessToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
@@ -126,15 +136,19 @@ api.interceptors.response.use(
     const canRetry =
       original &&
       !original._authRetry &&
+      original._sessionGeneration === getSessionGeneration() &&
+      !isSessionChanging() &&
       ['get', 'head', 'options'].includes(method) &&
       !isAuthPath(original.url)
     if (error.response?.status === 401 && canRetry) {
       original._authRetry = true
       try {
         await refreshAccessToken()
-        return api(original)
+        if (original._sessionGeneration === getSessionGeneration()) {
+          return api(original)
+        }
       } catch {
-        clearAccessToken()
+        // Reject the original safe request if refresh fails.
       }
     }
     return Promise.reject(toApiError(error))

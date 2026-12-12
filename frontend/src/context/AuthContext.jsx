@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   getCurrentUser,
   login as loginRequest,
@@ -6,21 +6,30 @@ import {
   refreshAccessToken,
   register as registerRequest,
 } from '../api/authService.js'
-import { clearAccessToken } from '../utils/session.js'
+import { clearAccessToken, getSessionGeneration, isSessionChanging } from '../utils/session.js'
 import { AuthContext } from './authContext.js'
 
 export function AuthProvider({ children }) {
   const [status, setStatus] = useState('initializing')
   const [user, setUser] = useState(null)
   const [error, setError] = useState(null)
+  const operation = useRef(0)
 
   const restoreSession = useCallback(async () => {
+    if (isSessionChanging()) return
+    const revision = ++operation.current
+    const generation = getSessionGeneration()
+    const isCurrent = () =>
+      revision === operation.current && generation === getSessionGeneration()
     try {
       await refreshAccessToken()
+      if (!isCurrent()) return
       const currentUser = await getCurrentUser()
+      if (!isCurrent()) return
       setUser(currentUser)
       setStatus('authenticated')
     } catch (restoreError) {
+      if (!isCurrent()) return
       clearAccessToken()
       setUser(null)
       if (restoreError.status && restoreError.status !== 401) {
@@ -31,21 +40,32 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => restoreSession(), 0)
-    return () => window.clearTimeout(timer)
+    const revision = operation.current
+    const timer = window.setTimeout(() => {
+      if (revision === operation.current) restoreSession()
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      operation.current += 1
+    }
   }, [restoreSession])
 
   const login = useCallback(async (payload) => {
+    const revision = ++operation.current
     setStatus('authenticating')
     setError(null)
     try {
       const response = await loginRequest(payload)
+      if (revision !== operation.current) throw new Error('The sign-in was superseded.')
       setUser(response.user)
       setStatus('authenticated')
       return response.user
     } catch (loginError) {
-      setError(loginError)
-      setStatus('unauthenticated')
+      if (revision === operation.current) {
+        setError(loginError)
+        setUser(null)
+        setStatus('unauthenticated')
+      }
       throw loginError
     }
   }, [])
@@ -56,19 +76,20 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(async () => {
+    const revision = ++operation.current
     setStatus('logging-out')
     setError(null)
-    let logoutError = null
     try {
       await logoutRequest()
     } catch (caughtError) {
-      setError(caughtError)
-      logoutError = caughtError
+      if (revision === operation.current) setError(caughtError)
+      throw caughtError
     } finally {
-      setUser(null)
-      setStatus('unauthenticated')
+      if (revision === operation.current) {
+        setUser(null)
+        setStatus('unauthenticated')
+      }
     }
-    if (logoutError) throw logoutError
   }, [])
 
   const value = useMemo(

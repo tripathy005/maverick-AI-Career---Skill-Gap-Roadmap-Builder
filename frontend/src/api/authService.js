@@ -6,6 +6,7 @@ import {
   setAccessToken,
   toApiError,
 } from './apiClient.js'
+import { changeSession, queueAuthRequest } from '../utils/session.js'
 
 export async function register(payload) {
   try {
@@ -16,7 +17,11 @@ export async function register(payload) {
   }
 }
 
-export async function login(payload) {
+export function login(payload) {
+  return changeSession(() => submitLogin(payload))
+}
+
+async function submitLogin(payload) {
   try {
     const token = await getCsrfToken()
     const response = await api.post('/auth/login/', payload, {
@@ -43,7 +48,11 @@ export async function getCurrentUser() {
   }
 }
 
-export async function logout() {
+export function logout() {
+  return changeSession(submitLogout)
+}
+
+async function submitLogout() {
   try {
     const token = await getCsrfToken()
     const response = await api.post(
@@ -61,19 +70,23 @@ export async function logout() {
 
 export { refreshAccessToken }
 
-export async function forgotPassword(email) {
-  const token = await getCsrfToken()
-  const response = await api.post('/auth/forgot-password/', { email }, {
-    headers: { 'X-CSRFToken': token },
+export function forgotPassword(email) {
+  return queueAuthRequest(async () => {
+    const token = await getCsrfToken()
+    const response = await api.post('/auth/forgot-password/', { email }, {
+      headers: { 'X-CSRFToken': token },
+    })
+    return response.data
   })
-  return response.data
 }
 
-export async function resetPassword(payload) {
-  const token = await getCsrfToken()
-  const response = await api.post('/auth/reset-password/', payload, {
-    headers: { 'X-CSRFToken': token },
+export function resetPassword(payload) {
+  return changeSession(async () => {
+    const token = await getCsrfToken()
+    const response = await api.post('/auth/reset-password/', payload, {
+      headers: { 'X-CSRFToken': token },
+    })
+    clearAccessToken()
+    return response.data
   })
-  clearAccessToken()
-  return response.data
 }
