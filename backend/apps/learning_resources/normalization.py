@@ -1,5 +1,8 @@
+import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
@@ -23,6 +26,7 @@ class Candidate:
     external_id: str
     url: str
     metadata: dict
+    provider_metadata: dict = field(default_factory=dict)
 
 
 def plain_text(value, length):
@@ -34,7 +38,7 @@ def plain_text(value, length):
 
 
 def source_url(value):
-    if not isinstance(value, str) or len(value) > 1500 or any(c.isspace() or c in "\\<>" for c in value):
+    if not isinstance(value, str) or len(value) > 1500 or any(not c.isprintable() or c.isspace() or c in "\\<>" for c in value):
         return None
     try:
         parsed = urlsplit(value)
@@ -77,7 +81,90 @@ def normalize_course(parsed):
     return None
 
 
-def normalize_result(raw, kind, collected_at):
+RAW_FIELDS = (
+    "title", "websiteTitle", "url", "displayedUrl", "description", "emphasizedKeywords",
+    "siteLinks", "productInfo", "type", "position", "date", "searchQuery", "channel",
+    "publisher", "instructor", "organization", "thumbnailUrl", "duration", "viewCount",
+    "publishedDate", "language", "price", "currency", "rating", "averageRating",
+    "numberOfReviews", "certificationAvailable",
+)
+
+
+def bounded_record(raw):
+    if not isinstance(raw, dict):
+        return {}
+    result = {}
+    size = 0
+    for field_name in RAW_FIELDS:
+        if field_name not in raw:
+            continue
+        try:
+            encoded = json.dumps(raw[field_name], allow_nan=False, ensure_ascii=False)
+            byte_size = len(encoded.encode("utf-8"))
+        except (ValueError, TypeError, RecursionError):
+            continue
+        if "\\u0000" not in encoded and byte_size <= 4096 and size + byte_size <= 12000:
+            result[field_name] = raw[field_name]
+            size += byte_size
+    return result
+
+
+def safe_integer(value):
+    return value if type(value) is int and 0 <= value <= 2**53 - 1 else None
+
+
+def explicit_date(value):
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def decimal_value(value, maximum):
+    if type(value) not in (int, float, str) or len(str(value)) > 24:
+        return None
+    try:
+        number = Decimal(str(value))
+        if number.is_finite() and 0 <= number <= maximum:
+            return str(number)
+    except InvalidOperation:
+        pass
+    return None
+
+
+def optional_metadata(raw, kind):
+    thumbnail = source_url(raw.get("thumbnailUrl"))
+    thumbnail_url = None
+    if thumbnail and thumbnail.hostname in {"i.ytimg.com", "img.youtube.com"}:
+        thumbnail_url = thumbnail.geturl()
+    duration = raw.get("duration")
+    if isinstance(duration, str):
+        duration = plain_text(duration, 60) or None
+    else:
+        duration = safe_integer(duration)
+    currency = raw.get("currency")
+    certified = raw.get("certificationAvailable")
+    rating = raw["rating"] if "rating" in raw else raw.get("averageRating")
+    return {
+        "channel": plain_text(raw.get("channel"), 150) or None,
+        "publisher": plain_text(raw.get("publisher"), 150) or None,
+        "instructor": plain_text(raw.get("instructor"), 150) or None,
+        "organization": plain_text(raw.get("organization"), 150) or None,
+        "thumbnail_url": thumbnail_url,
+        "duration": duration,
+        "view_count": safe_integer(raw.get("viewCount")),
+        "published_date": explicit_date(raw.get("publishedDate") or raw.get("date")),
+        "language": plain_text(raw.get("language"), 32) or None,
+        "currency": currency if kind == "course" and isinstance(currency, str) and re.fullmatch("[A-Z]{3}", currency) else None,
+        "price": decimal_value(raw.get("price"), 10000000) if kind == "course" else None,
+        "rating": decimal_value(rating, 5) if kind == "course" else None,
+        "certification_available": certified if kind == "course" and type(certified) is bool else None,
+    }
+
+
+def normalize_result(raw, kind, collected_at, *, query=None, provider="apify/google-search-scraper"):
     if not isinstance(raw, dict) or raw.get("type") not in (None, "organic"):
         return None
     title = plain_text(raw.get("title"), 240)
@@ -117,7 +204,15 @@ def normalize_result(raw, kind, collected_at):
             pricing = "free"
         elif re.search(r"\bpaid (online )?course\b|\b(?:enroll|enrol) for (?:\$|₹|€|£)\s*\d", lowered):
             pricing = "paid"
+    optional = optional_metadata(raw, kind)
+    if optional["price"] and optional["currency"] and Decimal(optional["price"]) > 0:
+        pricing = "paid"
     return Candidate(kind, platform, external_id, url, {
+        **optional,
+        "original_url": raw["url"],
+        "source_provider": provider,
+        "search_query": query,
+        "search_position": safe_integer(raw.get("position")),
         "title": title,
         "description": description or None,
         "format": content_format,
@@ -125,7 +220,6 @@ def normalize_result(raw, kind, collected_at):
         "pricing": pricing,
         "certification_related": kind == "course" and bool(re.search(r"\b(certification|certificate)\b", text, re.I)),
         "project_based": kind == "course" and bool(re.search(r"\b(project.based|hands.on project|guided project)\b", text, re.I)),
-        "channel": None,
         "availability": "unknown",
         "collected_at": collected_at,
-    })
+    }, bounded_record(raw))

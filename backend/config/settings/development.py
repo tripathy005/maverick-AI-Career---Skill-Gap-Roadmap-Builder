@@ -21,3 +21,5 @@ frontend_origins = allowed_origins("FRONTEND_BASE_URL", "http://localhost:5173")
 if len(frontend_origins) != 1:
     raise ImproperlyConfigured("FRONTEND_BASE_URL must be a single web origin.")
 FRONTEND_BASE_URL = frontend_origins[0]
+
+LEARNING_RESOURCE_ALLOW_DATABASE_ONLY = True
