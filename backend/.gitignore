@@ -1,1 +1,7 @@
 .env
+
+# Scraper / test run output
+scraper_test_output/
+test_output/
+test-results/
+*.test-output.json

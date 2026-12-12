@@ -20,7 +20,6 @@ Set `APIFY_API_TOKEN` in the ignored backend `.env`. Keep the existing Django an
 
 | Variable | Default |
 | --- | --- |
-| `LEARNING_RESOURCE_STORAGE_MODE` | `s3`. Set `database` explicitly with development settings for PostgreSQL-only collection |
 | `APIFY_ACTOR_ID` | `apify/google-search-scraper` |
 | `APIFY_COUNTRY_CODE`, `APIFY_LANGUAGE_CODE` | `in`, `en` |
 | `APIFY_ACTOR_TIMEOUT_SECONDS` | 120 per Actor run |
@@ -31,7 +30,7 @@ Set `APIFY_API_TOKEN` in the ignored backend `.env`. Keep the existing Django an
 | `LEARNING_RESOURCE_SEARCH_USER_LIMIT` | 3 new request subscriptions per user per rolling 24 hours |
 | `LEARNING_RESOURCE_SEARCH_GLOBAL_LIMIT` | 20 new or currently active collection jobs over a rolling 24-hour admission window |
 
-Database mode publishes relevant partial coverage and retains an earlier sufficient personalized result for the same role. S3 mode also requires `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_REGION_NAME`, `AWS_S3_LEARNING_RESOURCES_PREFIX`, and credentials from the AWS SDK chain. It preserves the strict coverage gate and private staged-object and manifest verification before activating the dataset in PostgreSQL. An S3-mode coverage failure can retain accepted snapshots for audit without exposing them in the shared pool. The REST APIs read PostgreSQL in both modes. [Private S3 storage and smoke test](DATASET_STORAGE.md)
+Learning resources are stored only in PostgreSQL. Nothing from this pipeline is written to S3, which is reserved for user-uploaded files (resumes and certificates). Collection publishes relevant partial coverage and retains an earlier sufficient personalized result for the same role.
 
 ## PowerShell setup and testing
 
@@ -53,8 +52,6 @@ python manage.py migrate learning_resources --settings=config.settings.developme
 Migration `0002_shared_resources_and_search` is additive. It copies normalized fields from existing snapshots and seeds role mappings for historical published results whose onboarding version still matches. Historical snapshots for changed profiles are kept. Fresh collection can supply the current role's resources.
 
 ```powershell
-# Use this setting for local collection without AWS credentials.
-$env:LEARNING_RESOURCE_STORAGE_MODE = 'database'
 python manage.py refresh_learning_resources --check-config --settings=config.settings.development
 python manage.py refresh_learning_resources --dry-run --settings=config.settings.development
 
@@ -76,7 +73,7 @@ python manage.py process_learning_resource_requests --settings=config.settings.d
 python manage.py shell --settings=config.settings.development -c "from apps.learning_resources.models import Resource; from django.db.models import Count; print(list(Resource.objects.filter(latest_snapshot__isnull=False).values('kind','latest_snapshot__content_format').annotate(total=Count('pk')).order_by('kind','latest_snapshot__content_format')))"
 ```
 
-Configuration checks and dry runs make no provider requests or writes. Other collection commands may spend Apify credits. To run in S3 mode after configuring private storage and AWS credentials, set `$env:LEARNING_RESOURCE_STORAGE_MODE = 's3'` and rerun the mode check, dry run, and intended collection command. The full refresh marks pending requests complete when their requirements are already covered. Other pending jobs need the processing command. The future 06:00 IST schedule corresponds to 00:30 UTC. The schedule and automatic request execution require deployment configuration.
+Configuration checks and dry runs make no provider requests or writes. Other collection commands may spend Apify credits. The full refresh marks pending requests complete when their requirements are already covered. Other pending jobs need the processing command. The future 06:00 IST schedule corresponds to 00:30 UTC. The schedule and automatic request execution require deployment configuration.
 
 For the automated suite, provide a URL for a **dedicated PostgreSQL test server or test-only PostgreSQL instance**. The Django test runner must be able to create and drop its temporary test database. External provider requests are mocked.
 

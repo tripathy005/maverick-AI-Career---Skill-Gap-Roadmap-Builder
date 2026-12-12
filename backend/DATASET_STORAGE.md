@@ -1,5 +1,7 @@
 # Private dataset storage
 
+> **Not used by the application.** Learning resources and jobs are stored only in PostgreSQL. This adapter is kept only as a standalone utility, and user uploads use `apps/onboarding/storage.py`.
+
 `common.dataset_storage.DatasetStorage` is a standalone S3 adapter. It can write and verify individual versioned JSON objects. Django's configured storage backends are unchanged. This checkout has no scraper command or publication pipeline to call the adapter.
 
 ## Development configuration

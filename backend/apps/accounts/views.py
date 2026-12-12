@@ -13,6 +13,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
+from drf_spectacular.utils import extend_schema
 
 from api.exceptions import AuthThrottled
 from common.recovery_diagnostics import recovery_trace
@@ -50,6 +51,7 @@ def clear_refresh_cookie(response):
 
 
 @method_decorator(never_cache, name="dispatch")
+@extend_schema(tags=["Authentication and Authorization"])
 class AuthAPIView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -181,6 +183,7 @@ class ResetPasswordView(AuthAPIView):
 
 
 @method_decorator([never_cache, csrf_protect], name="dispatch")
+@extend_schema(tags=["Authentication and Authorization"])
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -202,6 +205,7 @@ class LogoutView(APIView):
 
 
 @method_decorator(never_cache, name="dispatch")
+@extend_schema(tags=["Authentication and Authorization"])
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
