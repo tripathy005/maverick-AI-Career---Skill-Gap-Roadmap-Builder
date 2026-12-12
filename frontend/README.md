@@ -10,6 +10,37 @@ npm.cmd run dev
 Use `npm.cmd run lint`, `npm.cmd run build` and `npm.cmd run format:check` to verify changes. Copy `.env.example` to `.env.local` if you need to override the public API base URL. The setup screen makes no API requests.
 # API configuration
 
+After successful registration, the frontend calls the existing login flow with
+the submitted email and password, then opens `/dashboard`. If login fails after
+account creation, the user is sent to `/login` with a confirmation message; the
+registration request is not repeated. Password fields are cleared after the
+attempt, and the access token remains in memory through the existing auth client.
+
+## Resume Analyzer
+
+The existing `/resume` route uses a separate browser Axios client for ATS CV Maker.
+Set `VITE_ATS_API_BASE_URL=/ats-api` in local and Vercel environments. Vite
+proxies the three approved endpoints during development; Vercel routes them to
+the fixed HTTPS provider origin with request credential and response cookie
+headers removed. The existing `VITE_API_BASE_URL` remains the Django API.
+Resume files and results stay in React memory and are not stored by Maverick.
+The user must select a PDF or DOCX of at most 5,000,000 bytes and consent to
+external processing before analysis.
+
+Real uploads remain disabled until the team obtains provider permission for
+proxy integration, reviews its data retention terms, and verifies both local
+and deployed proxy credential isolation with synthetic resumes. Then set
+`VITE_ATS_UPLOADS_ENABLED=true` in the desired Vite environment and rebuild.
+This flag only disables the application upload UI; the proxy routes themselves
+are public and must not be treated as authorization or an upload access control.
+The development health URL is `http://localhost:5173/ats-api/health`; after
+deployment, check `/ats-api/health` on the Vercel domain before testing uploads.
+Existing private `.env` files containing the previous absolute ATS URL must be
+updated manually. Keep `VITE_API_BASE_URL=/api/v1` in Vercel and the existing
+local Django API setting unchanged.
+The API provider's repository describes in-memory parsing but this has not been
+independently verified for its hosted instance. Never put secrets in `VITE_*`.
+
 For local development, copy `.env.example` to `.env.development.local` and set
 `VITE_API_BASE_URL=http://localhost:8000/api/v1`. The local default is the same
 URL. The `.local` file is ignored by Git.

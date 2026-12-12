@@ -1,6 +1,12 @@
 import {
   Bell,
+  BriefcaseBusiness,
   ChevronDown,
+  ClipboardList,
+  FileText,
+  GraduationCap,
+  LayoutDashboard,
+  UserRound,
   CircleUserRound,
   LogOut,
   Menu,
@@ -8,7 +14,7 @@ import {
   PanelLeftOpen,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { createElement, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import logo from '../../assets/logo.png'
 import { BRANDING } from '../../config/branding.js'
@@ -54,12 +60,12 @@ const navigation = [
 ]
 
 const navIcons = {
-  dashboard: '▦',
-  learning: '▤',
-  assessment: '✓',
-  jobs: '⌁',
-  resume: '▧',
-  profile: '○',
+  dashboard: LayoutDashboard,
+  learning: GraduationCap,
+  assessment: ClipboardList,
+  jobs: BriefcaseBusiness,
+  resume: FileText,
+  profile: UserRound,
 }
 
 export default function StudentLayout({
@@ -160,7 +166,7 @@ export default function StudentLayout({
                 title={collapsed ? item.label : undefined}
               >
                 <span className="portal-nav-icon" aria-hidden="true">
-                  {navIcons[item.icon]}
+                  {createElement(navIcons[item.icon], { size: 18 })}
                 </span>
                 <span>{item.label}</span>
               </NavLink>
@@ -173,7 +179,7 @@ export default function StudentLayout({
                 title="Upcoming in a future phase"
               >
                 <span className="portal-nav-icon" aria-hidden="true">
-                  {navIcons[item.icon]}
+                  {createElement(navIcons[item.icon], { size: 18 })}
                 </span>
                 <span>{item.label}</span>
                 <small>Upcoming</small>
