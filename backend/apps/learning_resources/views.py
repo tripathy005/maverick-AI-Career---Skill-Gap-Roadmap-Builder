@@ -5,6 +5,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema
 
 from apps.onboarding.models import OnboardingProfile
 
@@ -80,6 +81,7 @@ def matches_filters(item, kind, params, skill):
 
 
 @method_decorator(never_cache, name="dispatch")
+@extend_schema(tags=["Learning Resources"])
 class ResourceView(APIView):
     permission_classes = [IsAuthenticated]
 

@@ -10,6 +10,10 @@ from .base import *  # noqa: F403
 from .base import allowed_hosts, allowed_origins
 
 DEBUG = False
+
+# API documentation routes are intentionally not installed under production
+# settings. Keep production documentation private unless an explicit access
+# policy is added later.
 try:
     validate_production_email(globals())
 except GmailDeliveryError as exc:

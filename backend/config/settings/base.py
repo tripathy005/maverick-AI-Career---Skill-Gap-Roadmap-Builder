@@ -100,6 +100,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     "rest_framework",
+    "drf_spectacular",
     "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "apps.accounts.apps.AccountsConfig",
@@ -177,6 +178,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "EXCEPTION_HANDLER": "api.exceptions.safe_api_exception_handler",
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "PAGE_SIZE": 20,
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.AnonRateThrottle",
@@ -192,6 +194,31 @@ REST_FRAMEWORK = {
         "auth_forgot_password_email": "3/hour",
         "auth_reset_password": "10/hour",
     },
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Maverick Skills API",
+    "DESCRIPTION": "AI-powered Career and Skill Gap Roadmap Builder REST API",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SERVE_AUTHENTICATION": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
+    "TAGS": [
+        {"name": "Authentication and Authorization", "description": "Account registration, authentication, and session lifecycle."},
+        {"name": "Student Onboarding", "description": "Student onboarding profile and available options."},
+        {"name": "Jobs", "description": "Personalized job listings and job search requests."},
+        {"name": "Learning Resources", "description": "Learning resource recommendations."},
+        {"name": "Administration and System APIs", "description": "Health and system endpoints."},
+    ],
+    "SWAGGER_UI_SETTINGS": {
+        "docExpansion": "none",
+        "filter": True,
+        "displayOperationId": False,
+        "tryItOutEnabled": True,
+        "persistAuthorization": False,
+        "operationsSorter": "alpha",
+        "tagsSorter": "alpha",
+    },
+    "COMPONENT_SPLIT_REQUEST": True,
 }
 CSRF_FAILURE_VIEW = "api.exceptions.csrf_failure"
 

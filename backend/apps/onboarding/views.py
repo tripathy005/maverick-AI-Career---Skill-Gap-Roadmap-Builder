@@ -5,12 +5,14 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema
 
 from .models import OnboardingProfile
 from .options import form_options
 from .serializers import ProfileSerializer
 
 
+@extend_schema(tags=["Student Onboarding"])
 class OptionsView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -30,6 +32,7 @@ def profile_response(profile, response_status=status.HTTP_200_OK):
 
 
 @method_decorator(never_cache, name="dispatch")
+@extend_schema(tags=["Student Onboarding"])
 class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
 
