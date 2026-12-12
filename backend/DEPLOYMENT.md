@@ -21,6 +21,12 @@ branch. Developers work on feature branches; approved changes are merged into
   gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
   ```
 
+  Gunicorn automatically loads `backend/gunicorn.conf.py`, which sets the worker
+  timeout to 120 seconds. Assessment generation waits on the AI provider for up
+  to `ASSESSMENT_GENERATION_TIMEOUT_SECONDS` (default 90), so gunicorn's default
+  30-second timeout would kill those requests. Do not add a smaller `--timeout`
+  flag to the start command, because command-line flags override the file.
+
 - Health check path: `/api/v1/health/`
 
 The WSGI module is `config.wsgi:application`. WhiteNoise serves the collected
@@ -55,6 +61,15 @@ EMAIL_HOST_USER=<authorized-Gmail-address>
 DEFAULT_FROM_EMAIL=<sender-display-name-and-matching-address>
 EMAIL_TIMEOUT=10
 PASSWORD_RESET_TIMEOUT=900
+AWS_ACCESS_KEY_ID=<uploads-IAM-user-access-key>
+AWS_SECRET_ACCESS_KEY=<uploads-IAM-user-secret-key>
+AWS_STORAGE_BUCKET_NAME=<private-bucket-name>
+AWS_S3_REGION_NAME=<bucket-region>
+AWS_S3_USER_DOCUMENTS_PREFIX=<uploads-prefix>
+OPENROUTER_API_KEY=<OpenRouter-API-key>
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_MODEL=meta/muse-ember-1.1:free
+ASSESSMENT_TIMEZONE=Asia/Kolkata
 ```
 
 Production settings force secure cookies. Keep CORS and CSRF origins explicit;

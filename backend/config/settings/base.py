@@ -194,6 +194,8 @@ REST_FRAMEWORK = {
         "auth_forgot_password_email": "3/hour",
         "auth_reset_password": "10/hour",
         "document_upload": "30/hour",
+        "assessment_generate": "10/hour",
+        "assessment_submit": "60/hour",
     },
 }
 
