@@ -4,12 +4,16 @@ import os
 
 from django.core.exceptions import ImproperlyConfigured
 
-from common.gmail import BACKEND_PATH
+from common.gmail import GmailDeliveryError, validate_production_email
 
 from .base import *  # noqa: F403
 from .base import allowed_hosts, allowed_origins
 
 DEBUG = False
+try:
+    validate_production_email(globals())
+except GmailDeliveryError as exc:
+    raise ImproperlyConfigured(str(exc)) from None
 ALLOWED_HOSTS = allowed_hosts()
 CORS_ALLOWED_ORIGINS = allowed_origins("DJANGO_CORS_ALLOWED_ORIGINS", https_only=True)
 CSRF_TRUSTED_ORIGINS = allowed_origins("DJANGO_CSRF_TRUSTED_ORIGINS", https_only=True)
@@ -29,9 +33,9 @@ STORAGES = {
 }
 
 frontend_origins = allowed_origins("FRONTEND_BASE_URL", https_only=True)
-if len(frontend_origins) > 1 or (EMAIL_BACKEND == BACKEND_PATH and not frontend_origins):
+if len(frontend_origins) != 1:
     raise ImproperlyConfigured("Password recovery email requires a single HTTPS FRONTEND_BASE_URL.")
-FRONTEND_BASE_URL = frontend_origins[0] if frontend_origins else ""
+FRONTEND_BASE_URL = frontend_origins[0]
 if not ALLOWED_HOSTS or not CORS_ALLOWED_ORIGINS or not CSRF_TRUSTED_ORIGINS:
     raise ImproperlyConfigured(
         "Production requires explicit hosts, CORS origins, and CSRF origins."
