@@ -59,7 +59,7 @@ The backend can check the declared topic and skill, but not whether the question
 
 The rule is to prevent repeats of the last exam, not to guarantee uniqueness across a student's whole history:
 
-- **AI context:** the AI receives only the student's most recent submitted exam for the active checkpoint. That includes its questions, topics, skills, the text of the correct answer and of the student's answer, correctness, truncated explanations, difficulty and score. Older exams are never loaded into the prompt.
+- **AI context:** the AI receives the most recent submitted exam for the active checkpoint, including its questions, topics, skills, selected and correct answer text, correctness, difficulty and score. The prompt omits old explanations and skips duplicate question text in the separate avoidance list. Server-side repetition checks still use the same history.
 - **Exact repeats:** a SHA-256 of the normalized question text (NFKC, case-folded, punctuation removed, whitespace collapsed). It is checked against the immediately preceding exam (even if it was never submitted, because the student saw it) and the last submitted exam for the checkpoint.
 - **Close paraphrases:** a Jaccard similarity of content words, with a threshold of 0.8, against the same questions and within the new assessment. This is a lexical safeguard, not a guarantee of semantic uniqueness.
 - **Older questions:** a question from an older exam may appear again. The former lifetime unique constraint on `(student, target_role, fingerprint)` was removed in migration `0003_checkpoint_scope`.
@@ -69,10 +69,10 @@ The rule is to prevent repeats of the last exam, not to guarantee uniqueness acr
 ## OpenRouter integration
 
 - **Configuration:** `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` (HTTPS only) and `OPENROUTER_MODEL` come from the server environment. The key is excluded from `repr`, logs and error messages.
-- **Request handling:** each request is timeout-bounded and gets at most 2 retries with exponential backoff, honouring `Retry-After` up to 10 s, for 408, 429 and 5xx responses and network errors. Errors 401 and 403 are not retried. HTTP redirects are refused and responses are capped at 2 MB.
+- **Request handling:** assessment generation allows at most one transport retry on the first candidate request, subject to the configured retry limit. Regeneration attempts have no transport retries. A provider cooldown above 10 seconds ends the request so the service never retries before the provider's requested cooldown. Credential and quota failures are terminal for the current request. HTTP redirects are refused and responses are capped at 2 MB.
 - **Output format:** the request sends a strict JSON-schema `response_format`. A JSON object wrapped in a Markdown fence is unwrapped, but the content is still fully validated.
 - **Validation:** `validation.py` requires exactly 10 questions numbered 1–10, options A–D that are distinct and non-empty, one correct key among A–D, the requested difficulty, known question types, length limits, no control characters, and no unexpected fields.
-- **Prompt:** the system prompt lives in `prompts.py` with version `assessment-v3`. Student data goes in a separate user message as a JSON object, and the model is told to treat it as data only.
+- **Prompt:** the compact `assessment-v4` prompt lives in `prompts.py`. Student data goes in a separate user message as JSON. The structured output schema and server-side validation still govern publication.
 - **Data minimization:** the prompt includes role, domain, experience level, difficulty, the active checkpoint (title, description, objectives, scope, topics and skills) and the last submitted exam for that checkpoint. It excludes name, email, college, project descriptions, self-reported skills and certifications, and older exam history. Prompts and answer keys are never logged.
 
 Question skills use the learning-resource vocabulary, because roadmap checkpoints store canonical skill keys. The validator maps names like "Python Fundamentals" to `Python` and rejects skills outside the checkpoint. Submitted answers feed the per-skill learning stages described in [LEARNING_RESOURCES.md](LEARNING_RESOURCES.md), and the skill-gap report described in [ROADMAPS.md](ROADMAPS.md).
@@ -123,6 +123,8 @@ Error codes:
 | `GENERATION_IN_PROGRESS` | 409 | Another generate request for this student is still running. |
 | `GENERATION_CONFLICT` | 409 | A concurrent change was detected while publishing. Retry. |
 | `AI_UNAVAILABLE` | 503 | The AI provider is not configured or not reachable. |
+| `AI_TIMEOUT` | 503 | The provider timed out before an assessment could be created. |
+| `AI_OUTPUT_TRUNCATED` | 503 | The provider reached its completion limit before returning a complete assessment. |
 | `AI_RATE_LIMITED` | 503 | The AI provider is rate-limiting requests. |
 | `AI_GENERATION_FAILED` | 503 | No valid, unique set of questions was produced. |
 | `INVALID_ANSWERS` | 400 | The submitted answers are incomplete, duplicated or belong to another assessment. |
@@ -151,6 +153,12 @@ Rate limits, in addition to the daily cap: generation is limited to 10 requests 
 | `ASSESSMENT_MAX_GENERATION_ATTEMPTS` | 3 |
 
 Generation runs inside the request, because no background worker is approved. `backend/gunicorn.conf.py` raises gunicorn's worker timeout to 120 seconds, above the generation budget. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+Assessment requests for Muse Ember 1.1 use low reasoning effort to reserve completion tokens for the structured questions and explanations. The configured output limit, question difficulty and validation rules still apply.
+
+Generation refuses to start while the student has an unexpired active assessment. A browser that loses the creation response can recover it through the overview and detail endpoints. The browser checks automatically after an ambiguous response and offers a read-only status check when those checks end. A Django generation rejection with `generation_failed: true` confirms that this request published no assessment and allows a manual retry without polling.
+
+For latency diagnosis, match the POST response's `X-Request-ID` with `maverick.assessments` log entries. Phase timings cover authentication, eligibility, context, prompt construction, provider calls, validation, deduplication, publication and API dispatch up to response construction. The browser Performance timeline includes an `assessment: questions received to React commit` measurement. These diagnostics omit student identifiers, prompts, responses and answer keys. Compare server dispatch with the browser's request duration to investigate proxy and cold-start overhead. On Render behind Vercel, retain the default 90-second generation budget unless measurements support a different budget that leaves time for startup and database work within the 120-second proxy limit.
 
 ## Local setup
 

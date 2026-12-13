@@ -7,7 +7,9 @@ import json
 import logging
 import os
 import re
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -91,7 +93,10 @@ class OpenRouterClient:
     def model(self):
         return self.config.model
 
-    def chat_json(self, messages, *, json_schema=None, deadline=None, temperature=0.7):
+    def chat_json(
+        self, messages, *, json_schema=None, deadline=None, temperature=0.7, max_retries=None,
+        reasoning_effort=None,
+    ):
         """Send a chat completion and return the parsed JSON object from the first choice.
 
         `deadline` is a monotonic timestamp bounding all attempts together.
@@ -102,17 +107,19 @@ class OpenRouterClient:
             "temperature": temperature,
             "max_tokens": self.config.max_output_tokens,
         }
+        if reasoning_effort is not None:
+            payload["reasoning"] = {"effort": reasoning_effort}
         if json_schema is not None:
             payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "assessment", "strict": True, "schema": json_schema},
             }
-        body = self._post("/chat/completions", payload, deadline)
+        body = self._post("/chat/completions", payload, deadline, max_retries)
         return _extract_json_content(body)
 
-    def _post(self, path, payload, deadline):
+    def _post(self, path, payload, deadline, max_retries=None):
         data = json.dumps(payload).encode("utf-8")
-        attempts = self.config.max_retries + 1
+        attempts = self.config.max_retries + 1 if max_retries is None else min(self.config.max_retries, max_retries) + 1
         for attempt in range(attempts):
             remaining = (deadline - self.clock()) if deadline is not None else self.config.timeout_seconds
             if remaining <= 1:
@@ -139,25 +146,19 @@ class OpenRouterClient:
                     raise OpenRouterError("invalid_response", "The AI provider returned invalid JSON.") from None
                 if isinstance(body, dict) and body.get("error"):
                     # OpenRouter can report upstream failures inside a 200 body.
-                    raise OpenRouterError("provider_error", "The AI provider reported an error.", retryable=True)
+                    failure = body["error"]
+                    code = failure.get("code") if isinstance(failure, dict) else None
+                    raise _provider_error(code)
                 return body
             except HTTPError as exc:
                 code = exc.code
                 retry_after = exc.headers.get("Retry-After", "") if exc.headers else ""
                 exc.close()
-                if code in {401, 403}:
-                    raise OpenRouterError("provider_auth", "The AI provider rejected the configured credentials.") from None
-                if code == 402:
-                    raise OpenRouterError("provider_quota", "The AI provider quota is exhausted.") from None
-                error = OpenRouterError(
-                    "rate_limited" if code == 429 else "provider_unavailable" if code >= 500 else "provider_rejected",
-                    "The AI provider is temporarily unavailable." if code in RETRYABLE_STATUS
-                    else "The AI provider rejected the request.",
-                    retryable=code in RETRYABLE_STATUS,
-                )
+                error = _provider_error(code)
                 delay = _retry_delay(attempt, retry_after)
             except (TimeoutError, URLError, OSError) as exc:
-                error = OpenRouterError("timeout" if isinstance(exc, TimeoutError) else "provider_unavailable",
+                cause = exc.reason if isinstance(exc, URLError) else exc
+                error = OpenRouterError("timeout" if isinstance(cause, TimeoutError) else "provider_unavailable",
                                         "The AI provider could not be reached.", retryable=True)
                 delay = _retry_delay(attempt, "")
             except OpenRouterError as exc:
@@ -166,7 +167,7 @@ class OpenRouterClient:
                 error, delay = exc, _retry_delay(attempt, "")
 
             logger.warning("AI provider request failed.", extra={"ai_error": error.code, "attempt": attempt + 1})
-            if not error.retryable or attempt == attempts - 1:
+            if not error.retryable or attempt == attempts - 1 or delay > 10:
                 raise error
             if deadline is not None and self.clock() + delay >= deadline - 1:
                 raise error
@@ -174,18 +175,42 @@ class OpenRouterClient:
         raise OpenRouterError("provider_unavailable", "The AI provider is temporarily unavailable.")
 
 
+def _provider_error(code):
+    if isinstance(code, str) and re.fullmatch(r"[1-5][0-9]{2}", code):
+        code = int(code)
+    if type(code) is not int:
+        return OpenRouterError("provider_error", "The AI provider reported an error.")
+    if code in {401, 403}:
+        return OpenRouterError("provider_auth", "The AI provider rejected the configured credentials.")
+    if code == 402:
+        return OpenRouterError("provider_quota", "The AI provider quota is exhausted.")
+    return OpenRouterError(
+        "rate_limited" if code == 429 else "provider_unavailable" if code >= 500 else "provider_rejected",
+        "The AI provider is temporarily unavailable." if code in RETRYABLE_STATUS
+        else "The AI provider rejected the request.",
+        retryable=code in RETRYABLE_STATUS,
+    )
+
+
 def _retry_delay(attempt, retry_after):
     try:
-        hinted = float(retry_after)
+        hinted = int(retry_after)
     except (TypeError, ValueError):
-        hinted = 0
-    return min(max(2 ** attempt, hinted), 10)
+        try:
+            retry_at = parsedate_to_datetime(retry_after)
+            hinted = (retry_at - datetime.now(timezone.utc)).total_seconds()
+        except (TypeError, ValueError, OverflowError):
+            hinted = 0
+    return max(2 ** attempt, hinted)
 
 
 def _extract_json_content(body):
     try:
-        content = body["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
+        choice = body["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise OpenRouterError("output_truncated", "The AI provider reached its output limit.")
+        content = choice["message"]["content"]
+    except (AttributeError, KeyError, IndexError, TypeError):
         raise OpenRouterError("invalid_response", "The AI provider returned an empty response.") from None
     if not isinstance(content, str) or not content.strip():
         raise OpenRouterError("invalid_response", "The AI provider returned an empty response.")

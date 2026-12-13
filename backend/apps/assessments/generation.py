@@ -6,6 +6,7 @@ are checked for repeats against the preceding exam only (not the student's whole
 """
 import logging
 import uuid
+from contextvars import ContextVar
 from datetime import timedelta
 from time import monotonic
 
@@ -27,11 +28,19 @@ from .prompts import build_messages, response_json_schema
 from .validation import InvalidAssessment, validate_assessment
 
 logger = logging.getLogger("maverick.assessments")
+request_id = ContextVar("assessment_request_id", default=None)
 User = get_user_model()
 
 PROMPT_TEXT_CHARS = 300
 PROMPT_ANSWER_CHARS = 200
 PROMPT_AVOID_QUESTIONS = 30
+
+
+def log_timing(phase, started):
+    logger.info("Assessment generation timing.", extra={
+        "assessment_phase": phase, "elapsed_ms": round((monotonic() - started) * 1000),
+        "request_id": request_id.get(),
+    })
 
 
 class GenerationRejected(Exception):
@@ -44,6 +53,19 @@ class GenerationRejected(Exception):
 
 def get_ai_client():
     return OpenRouterClient.from_environment()
+
+
+def unavailable(error):
+    logger.warning("Assessment provider failed.", extra={"ai_error": error.code, "request_id": request_id.get()})
+    public_code = {
+        "rate_limited": "AI_RATE_LIMITED",
+        "timeout": "AI_TIMEOUT",
+        "output_truncated": "AI_OUTPUT_TRUNCATED",
+    }.get(error.code, "AI_UNAVAILABLE")
+    return GenerationRejected(
+        public_code, "Assessment generation is temporarily unavailable. No daily attempt was used.", 503,
+        generation_failed=True,
+    )
 
 
 # ---------------------------------------------------------------- eligibility
@@ -79,10 +101,14 @@ def limit_rejection(usage):
 # ---------------------------------------------------------------- lease
 
 def acquire_lease(student, seconds):
-    now = timezone.now()
     token = uuid.uuid4()
     with transaction.atomic():
         User.objects.select_for_update().only("pk").get(pk=student.pk)
+        now = timezone.now()
+        if Assessment.objects.filter(
+            student=student, status=Assessment.Status.IN_PROGRESS, expires_at__gt=now,
+        ).exists():
+            raise GenerationRejected("GENERATION_CONFLICT", "Resume your active assessment.", 409)
         lease = GenerationLease.objects.filter(student=student).first()
         if lease is not None and lease.expires_at > now:
             return None
@@ -125,7 +151,6 @@ def _previous_exam_context(exam):
                 question.options.get(answer.selected_option, "")[:PROMPT_ANSWER_CHARS] if answer else None
             ),
             "is_correct": bool(answer and answer.is_correct),
-            "explanation": question.explanation[:PROMPT_ANSWER_CHARS],
         })
     result = getattr(exam, "result", None)
     return {
@@ -164,8 +189,9 @@ def build_student_context(profile, plan, role, checkpoint, previous_exam, avoid_
 # ---------------------------------------------------------------- main flow
 
 def generate_assessment(student, requested_role=None):
+    started = monotonic()
     profile = (
-        OnboardingProfile.objects.filter(user=student, completed=True).prefetch_related("knowledge").first()
+        OnboardingProfile.objects.filter(user=student, completed=True).first()
     )
     if profile is None:
         raise GenerationRejected("ONBOARDING_REQUIRED", "Complete your onboarding profile first.", 400)
@@ -175,10 +201,6 @@ def generate_assessment(student, requested_role=None):
     except roadmap_services.RoadmapRejected as rejection:
         raise GenerationRejected(rejection.error_code, str(rejection), rejection.status) from None
 
-    usage = policy.daily_usage(student)
-    if usage["tests_used"] >= usage["daily_limit"]:
-        raise limit_rejection(usage)
-
     timeout = policy.generation_timeout_seconds()
     token = acquire_lease(student, timeout + 30)
     if token is None:
@@ -186,12 +208,18 @@ def generate_assessment(student, requested_role=None):
             "GENERATION_IN_PROGRESS", "An assessment is already being generated. Please wait.", 409,
         )
     try:
-        return _generate_with_lease(student, profile, role, progress.checkpoint, timeout)
+        usage = policy.daily_usage(student)
+        if usage["tests_used"] >= usage["daily_limit"]:
+            raise limit_rejection(usage)
+        log_timing("eligibility", started)
+        return _generate_with_lease(student, profile, role, progress.checkpoint, timeout, token)
     finally:
         release_lease(student, token)
+        log_timing("total", started)
 
 
-def _generate_with_lease(student, profile, role, checkpoint, timeout):
+def _generate_with_lease(student, profile, role, checkpoint, timeout, token):
+    started = monotonic()
     plan = policy.plan_next_assessment(student, role)
     previous_exam = last_submitted_exam(student, role, checkpoint)
     # "The last exam": the immediately preceding generated exam (even if never submitted, the student
@@ -204,39 +232,64 @@ def _generate_with_lease(student, profile, role, checkpoint, timeout):
 
     try:
         client = get_ai_client()
-    except OpenRouterError:
-        logger.error("AI provider is not configured.")
-        raise GenerationRejected("AI_UNAVAILABLE", "Assessment generation is temporarily unavailable.", 503) from None
+    except OpenRouterError as error:
+        raise unavailable(error) from None
 
-    context = build_student_context(profile, plan, role, checkpoint, previous_exam, [text for _, text in history])
-    schema = response_json_schema(context["allowed_skills"], context["allowed_topics"])
-    deadline = monotonic() + timeout
+    submitted_texts = {q.question_text for q in previous_exam.questions.all()} if previous_exam else set()
+    context = build_student_context(
+        profile, plan, role, checkpoint, previous_exam,
+        [text for _, text in history if text not in submitted_texts],
+    )
+    schema = response_json_schema(context["allowed_skills"], context["allowed_topics"], difficulty=plan.level)
+    # These Muse Ember endpoints support explicit effort. Reserve more of the
+    # existing output budget for the ten questions and their explanations.
+    reasoning_effort = "low" if client.model in {"meta/muse-ember-1.1", "meta/muse-ember-1.1:free"} else None
+    log_timing("context", started)
+    deadline = started + timeout
     questions = None
     for attempt in range(1, policy.max_generation_attempts() + 1):
         if monotonic() >= deadline - 2:
             break
+        started = monotonic()
+        messages = build_messages(context)
+        log_timing("prompt", started)
+        started = monotonic()
         try:
-            payload = client.chat_json(build_messages(context), json_schema=schema, deadline=deadline)
+            payload = client.chat_json(
+                messages, json_schema=schema, deadline=deadline, max_retries=1 if attempt == 1 else 0,
+                reasoning_effort=reasoning_effort,
+            )
         except OpenRouterError as error:
-            logger.warning("Assessment generation provider failure.", extra={"ai_error": error.code, "attempt": attempt})
             if error.code == "malformed_json" or (error.code == "invalid_response" and monotonic() < deadline - 5):
+                logger.warning("Invalid provider output.", extra={
+                    "ai_error": error.code, "attempt": attempt, "request_id": request_id.get(),
+                })
                 continue
-            raise GenerationRejected(
-                "AI_RATE_LIMITED" if error.code == "rate_limited" else "AI_UNAVAILABLE",
-                "Assessment generation is temporarily unavailable. No daily attempt was used. Please try again shortly.",
-                503,
-            ) from None
+            raise unavailable(error) from None
+        finally:
+            log_timing("provider", started)
+        started = monotonic()
         try:
             candidates = validate_assessment(
                 payload, requested_difficulty=plan.level, allowed_skills=context["allowed_skills"],
                 allowed_topics=context["allowed_topics"],
             )
         except InvalidAssessment as error:
-            logger.warning("AI assessment failed validation.", extra={"reason": str(error), "attempt": attempt})
+            # Validator messages consist of fixed rules, never provider-written text.
+            context["output_correction"] = str(error)
+            logger.warning("AI assessment failed validation.", extra={
+                "ai_error": "validation", "attempt": attempt, "request_id": request_id.get(),
+            })
             continue
+        finally:
+            log_timing("validation", started)
+        started = monotonic()
         duplicates = find_duplicates(candidates, history)
+        log_timing("dedup", started)
         if duplicates:
-            logger.info("AI assessment contained repeated questions.", extra={"count": len(duplicates), "attempt": attempt})
+            logger.info("AI assessment contained repeated questions.", extra={
+                "ai_error": "duplicate_questions", "attempt": attempt, "request_id": request_id.get(),
+            })
             context["avoid_questions"] = (
                 [candidates[index]["question_text"][:PROMPT_TEXT_CHARS] for index in sorted(duplicates)]
                 + context["avoid_questions"]
@@ -250,16 +303,23 @@ def _generate_with_lease(student, profile, role, checkpoint, timeout):
             "AI_GENERATION_FAILED",
             "We could not generate a valid assessment right now. No daily attempt was used. Please try again.",
             503,
+            generation_failed=True,
         )
-    return publish(student, profile, role, plan, checkpoint, questions, client.model)
+    started = monotonic()
+    try:
+        return publish(student, profile, role, plan, checkpoint, questions, client.model, token)
+    finally:
+        log_timing("publication", started)
 
 
-def publish(student, profile, role, plan, checkpoint, questions, model_name):
-    now = timezone.now()
+def publish(student, profile, role, plan, checkpoint, questions, model_name, token):
     try:
         with transaction.atomic():
             # Serializes publication per student: the daily count and role sequence cannot race.
             User.objects.select_for_update().only("pk").get(pk=student.pk)
+            now = timezone.now()
+            if not GenerationLease.objects.filter(student=student, token=token, expires_at__gt=now).exists():
+                raise GenerationRejected("GENERATION_CONFLICT", "Please check assessment availability.", 409)
             usage = policy.daily_usage(student, now)
             if usage["tests_used"] >= usage["daily_limit"]:
                 raise limit_rejection(usage)

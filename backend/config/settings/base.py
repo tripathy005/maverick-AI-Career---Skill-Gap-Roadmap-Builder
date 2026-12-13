@@ -341,6 +341,25 @@ class SafeConsoleFormatter(logging.Formatter):
         status = getattr(record, "status_code", None)
         if isinstance(status, int):
             message += f" status={status}"
+        if record.name == "maverick.assessments":
+            phase = getattr(record, "assessment_phase", None)
+            elapsed = getattr(record, "elapsed_ms", None)
+            if phase in ("authentication", "eligibility", "context", "prompt", "provider", "validation", "dedup", "publication", "total", "api") and type(elapsed) is int:
+                message += f" phase={phase} elapsed_ms={elapsed}"
+            assessment_id = getattr(record, "request_id", None)
+            if isinstance(assessment_id, str) and len(assessment_id) == 32 and all(c in "0123456789abcdef" for c in assessment_id):
+                message += f" request_id={assessment_id}"
+        if record.name in ("maverick.assessments", "maverick.ai"):
+            code = getattr(record, "ai_error", None)
+            if code in (
+                "provider_auth", "provider_quota", "rate_limited", "provider_unavailable",
+                "provider_rejected", "provider_error", "timeout", "output_truncated",
+                "invalid_response", "malformed_json", "validation", "configuration", "duplicate_questions",
+            ):
+                message += f" ai_error={code}"
+                attempt = getattr(record, "attempt", None)
+                if type(attempt) is int and 1 <= attempt <= 6:
+                    message += f" attempt={attempt}"
         if record.name == "maverick.auth":
             message += f" category={record.auth_category} request_id={record.request_id}"
             if status == 429:
