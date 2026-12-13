@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { BarChart3, BookOpen, CheckCircle2, Clock3, Target } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { BarChart3, CheckCircle2, Clock3, Target } from 'lucide-react'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import AssessmentSkeleton from '../components/loading/AssessmentSkeleton.jsx'
 import {
@@ -9,351 +8,298 @@ import {
   SectionCard,
 } from '../components/portal/DashboardComponents.jsx'
 import {
-  AssessmentCard,
-  AssessmentFilters,
   AssessmentHistory,
   AssessmentInstructions,
-  AssessmentNoResults,
   AssessmentResults,
   AssessmentStatCard,
+  AssessmentTabs,
   ExamInterface,
-  SubmissionDialog,
+  ExamLoading,
+  NextAssessmentCard,
 } from '../components/assessments/AssessmentComponents.jsx'
-import { useAssessmentFilters } from '../hooks/useAssessmentFilters.js'
-import { getPreviewState } from '../mocks/previewStates.js'
+import {
+  answerQuestion,
+  generateAssessment,
+  getAssessment,
+  getAssessmentResult,
+} from '../api/assessmentApi.js'
+import {
+  useAssessmentOverview,
+  useRefreshAssessmentData,
+} from '../hooks/useAssessments.js'
 import { useAuth } from '../hooks/useAuth.js'
 
-function NeutralAssessmentsState() {
-  return (
-    <>
-      <PageHeader
-        eyebrow="Student workspace"
-        title="Assessments & Mock Tests"
-        description="Evaluate your knowledge, identify skill gaps and prepare for your target career."
-      />
-      <div className="assessment-neutral-banner">
-        <span>
-          <BarChart3 aria-hidden="true" />
-        </span>
-        <div>
-          <h2>Personalized assessments are not available yet.</h2>
-          <p>
-            Assessment availability, questions, eligibility, scoring and results
-            will appear here after the assessment services are connected. No
-            fictional scores are being shown for this account.
-          </p>
-          <Link
-            className="button button--primary button--small"
-            to="/onboarding"
-          >
-            Review Student Onboarding
-          </Link>
-        </div>
-      </div>
-      <section className="assessment-stats-grid">
-        <AssessmentStatCard
-          icon={CheckCircle2}
-          label="Completed assessments"
-          value="—"
-          detail="Not available yet"
-        />
-        <AssessmentStatCard
-          icon={Target}
-          label="Average score"
-          value="—"
-          detail="Not available yet"
-          tone="orange"
-        />
-        <AssessmentStatCard
-          icon={BarChart3}
-          label="Best score"
-          value="—"
-          detail="Not available yet"
-        />
-        <AssessmentStatCard
-          icon={Clock3}
-          label="Pending assessments"
-          value="—"
-          detail="Not available yet"
-          tone="orange"
-        />
-      </section>
-      <SectionCard title="Assessment categories" eyebrow="What you can expect">
-        <div className="assessment-category-grid">
-          <article>
-            <CheckCircle2 aria-hidden="true" />
-            <h3>Initial Skill Assessment</h3>
-            <p>
-              Establish a baseline after your career profile and eligibility are
-              verified.
-            </p>
-          </article>
-          <article>
-            <Clock3 aria-hidden="true" />
-            <h3>Weekly Reassessment</h3>
-            <p>
-              Measure demonstrated progress according to backend scheduling
-              rules.
-            </p>
-          </article>
-          <article>
-            <Target aria-hidden="true" />
-            <h3>Job-role Mock Tests</h3>
-            <p>
-              Practice role-relevant concepts without changing authoritative
-              scores.
-            </p>
-          </article>
-          <article>
-            <BookOpen aria-hidden="true" />
-            <h3>Practice Assignments</h3>
-            <p>
-              Build practical skills with instructions and future submission
-              support.
-            </p>
-          </article>
-        </div>
-      </SectionCard>
-    </>
-  )
+function errorMessage(error, fallback) {
+  if (error?.code === 'ECONNABORTED') {
+    return 'This took too long. Please try again in a minute.'
+  }
+  if (error?.status === 429 && error.retryAfter && !error.errorCode) {
+    return `Too many attempts. Please try again in ${error.retryAfter} seconds.`
+  }
+  return error?.message || fallback
 }
 
-function AssessmentPreview({ data }) {
-  const [records] = useState(data.assessmentCatalog)
-  const [selected, setSelected] = useState(null)
-  const [mode, setMode] = useState('overview')
-  const [questions, setQuestions] = useState([])
-  const [examLoading, setExamLoading] = useState(false)
-  const [current, setCurrent] = useState(0)
-  const [answers, setAnswers] = useState({})
-  const [visited, setVisited] = useState(new Set())
-  const [marked, setMarked] = useState(new Set())
-  const [seconds, setSeconds] = useState(15 * 60)
-  const [showSubmit, setShowSubmit] = useState(false)
-  const submitOpen = showSubmit || (mode === 'exam' && seconds === 0)
-  const {
-    filters,
-    category,
-    filteredRecords,
-    activeFilterCount,
-    updateFilter,
-    setCategory,
-    clearFilters,
-  } = useAssessmentFilters(records)
-  const stats = useMemo(() => {
-    const completed = data.assessmentHistory.length
-    const scores = data.assessmentHistory.map((record) =>
-      Number.parseInt(record.score, 10),
-    )
-    return {
-      completed,
-      average: `${Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length)}%`,
-      best: `${Math.max(...scores)}%`,
-      pending: records.filter((record) => record.status === 'Available').length,
-    }
-  }, [data.assessmentHistory, records])
+function secondsUntil(expiresAt, now) {
+  return Math.max(Math.floor((new Date(expiresAt) - now) / 1000), 0)
+}
 
+function firstUnanswered(assessment) {
+  const index = assessment.questions.findIndex((question) => !question.answer)
+  return index === -1 ? assessment.questions.length - 1 : index
+}
+
+function formatScore(value) {
+  if (value === null || value === undefined) return '—'
+  return `${Math.round(Number(value) * 10) / 10}%`
+}
+
+// Remaining seconds until the backend expiry time, ticking once a second while an exam is open.
+function useExamClock(expiresAt) {
+  const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (mode !== 'exam' || examLoading || submitOpen) return undefined
-    const timer = window.setInterval(
-      () => setSeconds((value) => Math.max(value - 1, 0)),
-      1000,
-    )
+    if (!expiresAt) return undefined
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [examLoading, mode, submitOpen])
+  }, [expiresAt])
+  return expiresAt ? secondsUntil(expiresAt, now) : 0
+}
 
-  function openInstructions(assessment) {
-    setSelected(assessment)
+function AssessmentWorkspace({ userId }) {
+  const overview = useAssessmentOverview(userId)
+  const refresh = useRefreshAssessmentData(userId)
+  const [tab, setTab] = useState('Take Assessment')
+  const [mode, setMode] = useState('overview')
+  const [showInstructions, setShowInstructions] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState('')
+  const [loadingMessage, setLoadingMessage] = useState('')
+  const [exam, setExam] = useState(null)
+  const [current, setCurrent] = useState(0)
+  const [selected, setSelected] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [examError, setExamError] = useState('')
+  const [result, setResult] = useState(null)
+  const seconds = useExamClock(mode === 'exam' ? exam?.expires_at : null)
+
+  function openExam(assessment) {
+    setExam(assessment)
+    setCurrent(firstUnanswered(assessment))
+    setSelected(null)
+    setExamError('')
+    setMode('exam')
   }
 
-  async function startExam() {
-    setExamLoading(true)
-    const questionModulePath = '/src/mocks/' + 'assessmentQuestions.js'
+  function backToOverview() {
+    setMode('overview')
+    setExam(null)
+    setResult(null)
+    setLoadingMessage('')
+    refresh()
+  }
+
+  async function startAssessment() {
+    setStarting(true)
+    setStartError('')
     try {
-      const module = await import(/* @vite-ignore */ questionModulePath)
-      setQuestions(module.demoQuestions)
-      setAnswers({})
-      setVisited(new Set(['question-1']))
-      setMarked(new Set())
-      setCurrent(0)
-      setSeconds(15 * 60)
-      setSelected(null)
-      setMode('exam')
-    } catch {
-      setQuestions([])
+      const assessment = await generateAssessment()
+      setShowInstructions(false)
+      openExam(assessment)
+      refresh()
+    } catch (error) {
+      setStartError(
+        errorMessage(error, 'We could not start your assessment. Please try again.'),
+      )
     } finally {
-      setExamLoading(false)
+      setStarting(false)
     }
   }
 
-  function navigateQuestion(index) {
-    if (index < 0 || index >= questions.length) return
-    setCurrent(index)
-    setVisited((value) => new Set(value).add(questions[index].id))
+  async function resumeAssessment(assessmentId) {
+    setMode('loading')
+    setLoadingMessage('Loading your assessment…')
+    try {
+      const assessment = await getAssessment(assessmentId)
+      if (assessment.status !== 'in_progress') {
+        backToOverview()
+        return
+      }
+      openExam(assessment)
+    } catch {
+      backToOverview()
+    }
   }
 
-  function submitDemo() {
-    setShowSubmit(false)
-    setMode('results')
+  async function viewResult(assessmentId) {
+    setMode('loading')
+    setLoadingMessage('Loading your result…')
+    try {
+      setResult(await getAssessmentResult(assessmentId))
+      setMode('results')
+    } catch {
+      backToOverview()
+    }
   }
 
-  if (mode === 'exam')
+  async function submitAnswer() {
+    const question = exam.questions[current]
+    setSubmitting(true)
+    setExamError('')
+    try {
+      const response = await answerQuestion(
+        exam.assessment_id,
+        question.question_id,
+        selected,
+      )
+      setExam((value) => ({
+        ...value,
+        status: response.status,
+        questions: value.questions.map((item) =>
+          item.question_id === question.question_id
+            ? {
+                ...item,
+                answer: {
+                  selected_answer: response.selected_answer,
+                  is_correct: response.is_correct,
+                  correct_answer: response.correct_answer,
+                  explanation: response.explanation,
+                },
+              }
+            : item,
+        ),
+      }))
+      if (response.status === 'completed') refresh()
+    } catch (error) {
+      if (error.errorCode === 'ALREADY_ANSWERED') {
+        await resumeAssessment(exam.assessment_id)
+        return
+      }
+      setExamError(
+        errorMessage(error, 'Your answer could not be saved. Please try again.'),
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  function nextQuestion() {
+    if (exam.status === 'completed' || current === exam.questions.length - 1) {
+      viewResult(exam.assessment_id)
+      return
+    }
+    setCurrent((value) => value + 1)
+    setSelected(null)
+    setExamError('')
+  }
+
+  if (overview.isPending) return <AssessmentSkeleton />
+  if (overview.isError) return <ErrorState onRetry={() => overview.refetch()} />
+  if (mode === 'loading') return <ExamLoading message={loadingMessage} />
+  if (mode === 'exam' && exam) {
     return (
       <ExamInterface
-        assessment={selected}
-        questions={questions}
+        assessment={exam}
         current={current}
-        answers={answers}
-        visited={visited}
-        marked={marked}
+        selected={selected}
         seconds={seconds}
-        loading={examLoading}
-        onAnswer={(id, value) =>
-          setAnswers((currentAnswers) => ({ ...currentAnswers, [id]: value }))
+        submitting={submitting}
+        error={
+          examError ||
+          (seconds === 0 && exam.status !== 'completed'
+            ? 'Time is up. This assessment has expired and can no longer be answered.'
+            : '')
         }
-        onNavigate={navigateQuestion}
-        onToggleMarked={(id) =>
-          setMarked((value) => {
-            const next = new Set(value)
-            next.has(id) ? next.delete(id) : next.add(id)
-            return next
-          })
-        }
-        onClear={() =>
-          setAnswers((currentAnswers) => {
-            const next = { ...currentAnswers }
-            delete next[questions[current]?.id]
-            return next
-          })
-        }
-        onSubmit={() => setShowSubmit(true)}
+        onSelect={setSelected}
+        onSubmitAnswer={submitAnswer}
+        onNext={nextQuestion}
+        onExit={backToOverview}
       />
     )
-  if (mode === 'results')
-    return (
-      <AssessmentResults
-        assessment={selected}
-        questions={questions}
-        answers={answers}
-        seconds={seconds}
-        onBack={() => {
-          setMode('overview')
-          setSelected(null)
-        }}
-      />
-    )
+  }
+  if (mode === 'results' && result) {
+    return <AssessmentResults data={result} onBack={backToOverview} />
+  }
 
+  const data = overview.data
+  const stats = data.stats
+  const history = data.history || []
   return (
     <>
       <PageHeader
-        eyebrow="Development preview"
+        eyebrow="Assessments"
         title="Test your skills. Track your growth."
         description="Evaluate your knowledge, identify skill gaps and prepare for your target career."
         action={
           <div className="learning-role-summary">
-            <span>Example target role</span>
-            <strong>{data.assessmentStudent.role}</strong>
+            <span>Target role</span>
+            <strong>{data.target_role_label || 'Not set yet'}</strong>
           </div>
         }
       />
-      <div className="demo-banner">
-        <span>Development preview</span> Assessment records and results are
-        fictional, held in memory only, and cannot update your student account.
-      </div>
       <section className="assessment-stats-grid">
         <AssessmentStatCard
           icon={CheckCircle2}
           label="Completed assessments"
           value={stats.completed}
-          detail="Illustrative records"
+          detail="Submitted assessments"
         />
         <AssessmentStatCard
           icon={Target}
           label="Average score"
-          value={stats.average}
-          detail="Not an authoritative score"
+          value={formatScore(stats.average_score)}
+          detail="Across completed assessments"
           tone="orange"
         />
         <AssessmentStatCard
           icon={BarChart3}
           label="Best score"
-          value={stats.best}
-          detail="Illustrative only"
+          value={formatScore(stats.best_score)}
+          detail="Your highest result"
         />
         <AssessmentStatCard
           icon={Clock3}
           label="Pending assessments"
-          value={stats.pending}
-          detail="Development preview"
+          value={stats.in_progress}
+          detail="Started but not finished"
           tone="orange"
         />
       </section>
-      <SectionCard
-        title="Assessment catalogue"
-        eyebrow="Explore ways to practice"
-      >
-        <AssessmentFilters
-          filters={filters}
-          category={category}
-          activeFilterCount={activeFilterCount}
-          resultCount={
-            category === 'Assessment History'
-              ? data.assessmentHistory.length
-              : filteredRecords.length
+      <SectionCard title="Assessment catalogue" eyebrow="Explore ways to practice">
+        <AssessmentTabs
+          tab={tab}
+          onTab={setTab}
+          resultLabel={
+            tab === 'Assessment History'
+              ? `${history.length} assessment${history.length === 1 ? '' : 's'}`
+              : ''
           }
-          onUpdate={updateFilter}
-          onCategory={setCategory}
-          onClear={clearFilters}
         />
-        {category === 'Assessment History' ? (
-          <AssessmentHistory records={data.assessmentHistory} />
-        ) : filteredRecords.length ? (
-          <div className="assessment-card-grid">
-            {filteredRecords.map((assessment) => (
-              <AssessmentCard
-                key={assessment.id}
-                assessment={assessment}
-                onStart={openInstructions}
-              />
-            ))}
-          </div>
+        {tab === 'Assessment History' ? (
+          <AssessmentHistory
+            records={history}
+            onView={viewResult}
+            onResume={resumeAssessment}
+          />
         ) : (
-          <AssessmentNoResults onClear={clearFilters} />
+          <div className="assessment-card-grid">
+            <NextAssessmentCard
+              overview={data}
+              starting={starting}
+              onStart={() => {
+                setStartError('')
+                setShowInstructions(true)
+              }}
+              onResume={() => resumeAssessment(data.active_assessment_id)}
+            />
+          </div>
         )}
       </SectionCard>
-      <SectionCard title="Weekly reassessment" eyebrow="Keep your momentum">
-        <div className="weekly-card">
-          <div className="weekly-icon">
-            <Clock3 aria-hidden="true" />
-          </div>
-          <div>
-            <strong>Sunday reassessment</strong>
-            <p>Availability and scheduling are controlled by the backend.</p>
-            <small>Previous score is not available for this account.</small>
-          </div>
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            disabled
-          >
-            View Assessment
-          </button>
-        </div>
-      </SectionCard>
-      {selected && (
+      {showInstructions && (
         <AssessmentInstructions
-          assessment={selected}
-          onCancel={() => setSelected(null)}
-          onStart={startExam}
-        />
-      )}
-      {submitOpen && (
-        <SubmissionDialog
-          questions={questions}
-          answers={answers}
-          marked={marked}
-          onCancel={() => setShowSubmit(false)}
-          onConfirm={submitDemo}
+          overview={data}
+          starting={starting}
+          error={startError}
+          onCancel={() => setShowInstructions(false)}
+          onStart={startAssessment}
         />
       )}
     </>
@@ -362,23 +308,6 @@ function AssessmentPreview({ data }) {
 
 export default function Assessments() {
   const { user } = useAuth()
-  const state = getPreviewState()
-  const [data, setData] = useState(null)
-  useEffect(() => {
-    if (!import.meta.env.DEV || state !== 'existing') return undefined
-    let active = true
-    const demoModulePath = '/src/mocks/' + 'assessments.js'
-    import(/* @vite-ignore */ demoModulePath)
-      .then((module) => {
-        if (active) setData(module)
-      })
-      .catch(() => {
-        if (active) setData({ error: true })
-      })
-    return () => {
-      active = false
-    }
-  }, [state])
   const identity = {
     name: user?.full_name || 'Student',
     initials: (user?.full_name || 'Student')
@@ -388,33 +317,11 @@ export default function Assessments() {
       .slice(0, 2)
       .toUpperCase(),
   }
-  let content
-  if (state === 'loading' || (state === 'existing' && !data))
-    content = <AssessmentSkeleton />
-  else if (state === 'error' || data?.error)
-    content = <ErrorState onRetry={() => window.location.reload()} />
-  else if (state === 'empty')
-    content = (
-      <SectionCard title="Assessments & Mock Tests" eyebrow="Empty state">
-        <div className="assessment-inline-empty">
-          <BarChart3 aria-hidden="true" />
-          <h3>No assessment history available</h3>
-          <p>
-            Assessment data will appear after the backend confirms eligibility
-            and results.
-          </p>
-        </div>
-      </SectionCard>
-    )
-  else if (state === 'existing') content = <AssessmentPreview data={data} />
-  else content = <NeutralAssessmentsState />
   return (
-    <StudentLayout
-      title="Assessments & Mock Tests"
-      student={identity}
-      pageState={state}
-    >
-      <div className="assessments-page">{content}</div>
+    <StudentLayout title="Assessments & Mock Tests" student={identity}>
+      <div className="assessments-page">
+        <AssessmentWorkspace userId={user?.id} />
+      </div>
     </StudentLayout>
   )
 }

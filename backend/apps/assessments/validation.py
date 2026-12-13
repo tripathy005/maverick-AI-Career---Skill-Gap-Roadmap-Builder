@@ -8,6 +8,7 @@ from .constants import (
     MAX_OPTION_LENGTH,
     MAX_QUESTION_LENGTH,
     MAX_SKILL_LENGTH,
+    MAX_TOPIC_LENGTH,
     OPTION_KEYS,
     QUESTION_COUNT,
     QUESTION_TYPES,
@@ -42,14 +43,14 @@ def _integer(value, name):
     return value
 
 
-def canonical_skill(raw, allowed_skills):
+def canonical_skill(raw, allowed_skills, supporting_skills=SUPPORTING_SKILLS):
     """Map a model-supplied skill onto the backend's skill vocabulary.
 
     Exact (case-insensitive) matches win. Otherwise the longest allowed skill that appears as a
     whole term inside the text is used, so "Python Fundamentals" becomes "Python".
     """
     key = " ".join(raw.split()).casefold()
-    lookup = {skill.casefold(): skill for skill in (*allowed_skills, *SUPPORTING_SKILLS)}
+    lookup = {skill.casefold(): skill for skill in (*allowed_skills, *supporting_skills)}
     if key in lookup:
         return lookup[key]
     matches = [
@@ -61,11 +62,23 @@ def canonical_skill(raw, allowed_skills):
     return max(matches, key=len)
 
 
-def validate_assessment(payload, *, requested_difficulty, allowed_skills=None):
+def canonical_topic(raw, allowed_topics):
+    """Return the approved checkpoint topic matching `raw` (case and spacing ignored), or raise."""
+    key = " ".join(raw.split()).casefold()
+    for topic in allowed_topics:
+        if " ".join(topic.split()).casefold() == key:
+            return topic
+    raise InvalidAssessment("A question topic is outside the active checkpoint.")
+
+
+def validate_assessment(payload, *, requested_difficulty, allowed_skills=None, allowed_topics=None):
     """Return a list of 10 clean question dicts ordered by question_number, or raise InvalidAssessment.
 
     When `allowed_skills` is given, every question's skill is mapped onto that vocabulary.
+    When `allowed_topics` is given (checkpoint scope), skills must come from `allowed_skills`
+    only, with no supporting skills, and every topic must be one of the approved topics.
     """
+    scoped = allowed_topics is not None
     if not isinstance(payload, dict) or set(payload) != {"assessment_metadata", "questions"}:
         raise InvalidAssessment("Unexpected top-level keys.")
     metadata = payload["assessment_metadata"]
@@ -84,7 +97,7 @@ def validate_assessment(payload, *, requested_difficulty, allowed_skills=None):
 
     cleaned, numbers, fingerprints = [], set(), set()
     expected_keys = {
-        "question_number", "skill", "difficulty_level", "question_type", "question_text", "options",
+        "question_number", "skill", "topic", "difficulty_level", "question_type", "question_text", "options",
         "correct_answer", "explanation",
     }
     for item in questions:
@@ -115,10 +128,14 @@ def validate_assessment(payload, *, requested_difficulty, allowed_skills=None):
         fingerprints.add(digest)
         skill = " ".join(_text(item["skill"], "skill", MAX_SKILL_LENGTH).split())
         if allowed_skills:
-            skill = canonical_skill(skill, allowed_skills)
+            skill = canonical_skill(skill, allowed_skills, () if scoped else SUPPORTING_SKILLS)
+        topic = " ".join(_text(item["topic"], "topic", MAX_TOPIC_LENGTH).split())
+        if scoped:
+            topic = canonical_topic(topic, allowed_topics)
         cleaned.append({
             "question_number": number,
             "skill": skill,
+            "topic": topic,
             "difficulty_level": requested_difficulty,
             "question_type": item["question_type"],
             "question_text": question_text,

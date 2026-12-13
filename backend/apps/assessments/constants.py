@@ -4,7 +4,7 @@ MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 10
 
 DIFFICULTY_ALGORITHM_VERSION = "linear-v1"
-PROMPT_VERSION = "assessment-v2"
+PROMPT_VERSION = "assessment-v3"
 # Allowed for the one "supporting knowledge" question; not mapped to searchable skills.
 SUPPORTING_SKILLS = ("Problem Solving", "Debugging", "Software Engineering Practices", "System Design", "Communication")
 MAX_ALLOWED_SKILLS = 25
@@ -33,6 +33,7 @@ QUESTION_TYPES = (
 
 # Text limits applied to AI output before anything is stored.
 MAX_SKILL_LENGTH = 80
+MAX_TOPIC_LENGTH = 80
 MAX_QUESTION_LENGTH = 1500
 MAX_OPTION_LENGTH = 400
 MAX_EXPLANATION_LENGTH = 1500

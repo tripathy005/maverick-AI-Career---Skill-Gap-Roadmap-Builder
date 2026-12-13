@@ -1,19 +1,40 @@
 import {
-  ArrowLeft,
   ArrowRight,
   BarChart3,
   Check,
   CircleAlert,
   Clock3,
   Filter,
-  Flag,
   GraduationCap,
   RotateCcw,
-  Search,
   Timer,
   X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import AuthStatusMessage from '../auth/AuthStatusMessage.jsx'
+
+const ASSESSMENT_TABS = ['Take Assessment', 'Assessment History']
+const OPTION_KEYS = ['A', 'B', 'C', 'D']
+const STATUS_LABELS = {
+  completed: 'Completed',
+  in_progress: 'In progress',
+  expired: 'Expired',
+}
+
+function formatDate(value) {
+  if (!value) return '—'
+  return new Date(value).toLocaleDateString(undefined, {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+function formatScore(value) {
+  if (value === null || value === undefined) return '—'
+  const number = Math.round(Number(value) * 10) / 10
+  return `${number}%`
+}
 
 export function AssessmentStatCard({
   icon: Icon,
@@ -36,167 +57,153 @@ export function AssessmentStatCard({
   )
 }
 
-export function AssessmentFilters({
-  filters,
-  category,
-  activeFilterCount,
-  resultCount,
-  onUpdate,
-  onCategory,
-  onClear,
-}) {
-  const categories = [
-    'All Assessments',
-    'Initial Assessment',
-    'Weekly Reassessment',
-    'Mock Tests',
-    'Assignments',
-    'Assessment History',
-  ]
+export function AssessmentTabs({ tab, onTab, resultLabel }) {
   return (
     <div className="assessment-filter-panel">
       <div
         className="assessment-tabs"
         role="tablist"
-        aria-label="Assessment categories"
+        aria-label="Assessment sections"
       >
-        {categories.map((item) => (
+        {ASSESSMENT_TABS.map((item) => (
           <button
             key={item}
             type="button"
             role="tab"
-            aria-selected={category === item}
-            className={category === item ? 'is-active' : ''}
-            onClick={() => onCategory(item)}
+            aria-selected={tab === item}
+            className={tab === item ? 'is-active' : ''}
+            onClick={() => onTab(item)}
           >
             {item}
           </button>
         ))}
       </div>
-      <div className="assessment-filter-controls">
-        <div className="assessment-search">
-          <Search aria-hidden="true" />
-          <label className="sr-only" htmlFor="assessment-search">
-            Search assessments
-          </label>
-          <input
-            id="assessment-search"
-            value={filters.query}
-            onChange={(event) => onUpdate('query', event.target.value)}
-            placeholder="Search by title, role or skill"
-          />
-        </div>
-        <label className="assessment-select">
-          <span>Career role</span>
-          <select
-            value={filters.role}
-            onChange={(event) => onUpdate('role', event.target.value)}
-          >
-            <option>All Roles</option>
-            <option>Frontend Developer</option>
-            <option>Backend Developer</option>
-            <option>Full Stack Developer</option>
-            <option>Data Analyst</option>
-          </select>
-        </label>
-        <label className="assessment-select">
-          <span>Difficulty</span>
-          <select
-            value={filters.difficulty}
-            onChange={(event) => onUpdate('difficulty', event.target.value)}
-          >
-            <option>All Levels</option>
-            <option>Beginner</option>
-            <option>Intermediate</option>
-            <option>Advanced</option>
-          </select>
-        </label>
-        <label className="assessment-select">
-          <span>Status</span>
-          <select
-            value={filters.status}
-            onChange={(event) => onUpdate('status', event.target.value)}
-          >
-            <option>All Statuses</option>
-            <option>Available</option>
-            <option>Upcoming</option>
-            <option>Completed</option>
-          </select>
-        </label>
-        {(activeFilterCount > 0 || category !== 'All Assessments') && (
-          <button type="button" className="clear-filters" onClick={onClear}>
-            <X aria-hidden="true" /> Clear filters
-          </button>
-        )}
-      </div>
-      <p className="assessment-result-count">
-        <Filter aria-hidden="true" /> {resultCount} development record
-        {resultCount === 1 ? '' : 's'}
-      </p>
+      {resultLabel && (
+        <p className="assessment-result-count">
+          <Filter aria-hidden="true" /> {resultLabel}
+        </p>
+      )}
     </div>
   )
 }
 
-export function AssessmentCard({ assessment, onStart }) {
-  const isAssignment = assessment.category === 'Assignments'
+const BLOCKED = {
+  ONBOARDING_REQUIRED: {
+    text: 'Complete your onboarding profile to unlock assessments.',
+    to: '/onboarding',
+    action: 'Complete Onboarding',
+  },
+  ROADMAP_REQUIRED: {
+    text: 'Create your career roadmap first. Assessments follow your active roadmap checkpoint.',
+    to: '/dashboard',
+    action: 'Create Career Roadmap',
+  },
+  ROADMAP_COMPLETED: {
+    text: 'You have completed every checkpoint in your roadmap.',
+  },
+}
+
+function blockedText(overview) {
+  if (overview.blocked_reason === 'DAILY_ASSESSMENT_LIMIT_REACHED') {
+    const next = overview.daily_usage?.reset_at
+    return `You have used all ${overview.daily_usage?.daily_limit} assessments for today.${
+      next ? ` Next available ${new Date(next).toLocaleString()}.` : ''
+    }`
+  }
+  return BLOCKED[overview.blocked_reason]?.text || ''
+}
+
+export function NextAssessmentCard({ overview, onStart, onResume, starting }) {
+  const resumable = Boolean(overview.active_assessment_id)
+  const blocked = !resumable && !overview.can_start
+  const checkpoint = overview.checkpoint
+  const usage = overview.daily_usage
+  const guidance = BLOCKED[overview.blocked_reason]
+  const status = resumable ? 'In progress' : blocked ? 'Unavailable' : 'Available'
   return (
     <article className="assessment-card">
       <div className="assessment-card-top">
         <span className="assessment-category">
-          <GraduationCap aria-hidden="true" /> {assessment.category}
+          <GraduationCap aria-hidden="true" /> Checkpoint assessment
         </span>
         <span
-          className={`assessment-status assessment-status--${assessment.status.toLowerCase()}`}
+          className={`assessment-status ${blocked ? 'assessment-status--upcoming' : ''}`}
         >
-          {assessment.status}
+          {status}
         </span>
       </div>
-      <h3>{assessment.title}</h3>
-      <p className="assessment-card-description">{assessment.description}</p>
+      <h3>{checkpoint?.title || 'Your next assessment'}</h3>
+      <p className="assessment-card-description">
+        {blocked
+          ? blockedText(overview)
+          : '10 questions on your active roadmap checkpoint, one at a time, with the correct answer shown after each one.'}
+      </p>
       <div className="assessment-card-meta">
-        <span>{assessment.role}</span>
-        <span>{assessment.difficulty}</span>
-        <span>
-          <Clock3 aria-hidden="true" /> {assessment.duration}
-        </span>
-        {!isAssignment && <span>{assessment.questions} questions</span>}
+        {overview.target_role_label && <span>{overview.target_role_label}</span>}
+        {overview.next_difficulty && (
+          <span>
+            Level {overview.next_difficulty.level} ·{' '}
+            {overview.next_difficulty.label}
+          </span>
+        )}
+        <span>10 questions</span>
+        {usage && (
+          <span>
+            <Clock3 aria-hidden="true" /> {usage.tests_remaining} of{' '}
+            {usage.daily_limit} left today
+          </span>
+        )}
       </div>
-      <div className="assessment-skills">
-        {assessment.skills.map((skill) => (
-          <span key={skill}>{skill}</span>
-        ))}
-      </div>
-      <p className="assessment-card-reason">{assessment.reason}</p>
-      <button
-        type="button"
-        className="button button--primary button--small assessment-card-action"
-        disabled={
-          assessment.status === 'Upcoming' || assessment.status === 'Completed'
-        }
-        onClick={() => onStart(assessment)}
-      >
-        {isAssignment
-          ? 'View Assignment'
-          : assessment.status === 'Completed'
-            ? 'Completed'
-            : assessment.status === 'Upcoming'
-              ? 'Not available yet'
-              : 'Start Assessment'}{' '}
-        <ArrowRight aria-hidden="true" />
-      </button>
+      {checkpoint?.topics?.length > 0 && (
+        <div className="assessment-skills">
+          {checkpoint.topics.slice(0, 8).map((topic) => (
+            <span key={topic}>{topic}</span>
+          ))}
+        </div>
+      )}
+      <p className="assessment-card-reason">
+        Difficulty rises by one level with each assessment. Your score updates
+        your skill gaps, roadmap progress and career growth.
+      </p>
+      {resumable ? (
+        <button
+          type="button"
+          className="button button--primary button--small assessment-card-action"
+          onClick={onResume}
+        >
+          Resume Assessment <ArrowRight aria-hidden="true" />
+        </button>
+      ) : blocked && guidance?.to ? (
+        <Link
+          className="button button--primary button--small assessment-card-action"
+          to={guidance.to}
+        >
+          {guidance.action} <ArrowRight aria-hidden="true" />
+        </Link>
+      ) : (
+        <button
+          type="button"
+          className="button button--primary button--small assessment-card-action"
+          disabled={blocked || starting}
+          onClick={onStart}
+        >
+          {blocked ? 'Not available now' : 'Take Assessment'}{' '}
+          <ArrowRight aria-hidden="true" />
+        </button>
+      )}
     </article>
   )
 }
 
-export function AssessmentHistory({ records }) {
+export function AssessmentHistory({ records, onView, onResume }) {
   return records.length ? (
     <div className="assessment-history-wrap">
       <table className="assessment-history">
-        <caption className="sr-only">Illustrative assessment history</caption>
+        <caption className="sr-only">Your assessment history</caption>
         <thead>
           <tr>
             <th>Assessment</th>
-            <th>Category</th>
+            <th>Level</th>
             <th>Role</th>
             <th>Date</th>
             <th>Score</th>
@@ -208,28 +215,51 @@ export function AssessmentHistory({ records }) {
         </thead>
         <tbody>
           {records.map((record) => (
-            <tr key={record.id}>
+            <tr key={record.assessment_id}>
               <td>
-                <strong>{record.title}</strong>
+                <strong>{record.checkpoint?.title || 'Role assessment'}</strong>
               </td>
-              <td>{record.category}</td>
-              <td>{record.role}</td>
-              <td>{record.date}</td>
-              <td>{record.score}</td>
               <td>
-                <span className="assessment-status assessment-status--completed">
-                  {record.status}
+                {record.difficulty_level} · {record.difficulty_label}
+              </td>
+              <td>{record.target_role_label}</td>
+              <td>{formatDate(record.submitted_at || record.created_at)}</td>
+              <td>{formatScore(record.score_percentage)}</td>
+              <td>
+                <span
+                  className={`assessment-status ${
+                    record.status === 'completed'
+                      ? 'assessment-status--completed'
+                      : record.status === 'expired'
+                        ? 'assessment-status--upcoming'
+                        : ''
+                  }`}
+                >
+                  {STATUS_LABELS[record.status] || record.status}
                 </span>
               </td>
               <td>
-                <button
-                  type="button"
-                  className="icon-action"
-                  disabled
-                  title="Results are illustrative only"
-                >
-                  →
-                </button>
+                {record.status === 'completed' ? (
+                  <button
+                    type="button"
+                    className="icon-action"
+                    title="View result"
+                    aria-label="View result"
+                    onClick={() => onView(record.assessment_id)}
+                  >
+                    →
+                  </button>
+                ) : record.status === 'in_progress' ? (
+                  <button
+                    type="button"
+                    className="icon-action"
+                    title="Resume assessment"
+                    aria-label="Resume assessment"
+                    onClick={() => onResume(record.assessment_id)}
+                  >
+                    →
+                  </button>
+                ) : null}
               </td>
             </tr>
           ))}
@@ -239,15 +269,19 @@ export function AssessmentHistory({ records }) {
   ) : (
     <div className="assessment-inline-empty">
       <BarChart3 aria-hidden="true" />
-      <h3>No assessment history available</h3>
-      <p>
-        Authoritative assessment history will appear after backend integration.
-      </p>
+      <h3>No assessment history yet</h3>
+      <p>Your completed assessments and scores will appear here.</p>
     </div>
   )
 }
 
-export function AssessmentInstructions({ assessment, onCancel, onStart }) {
+export function AssessmentInstructions({
+  overview,
+  onCancel,
+  onStart,
+  starting,
+  error,
+}) {
   return (
     <div className="assessment-dialog-backdrop">
       <section
@@ -261,34 +295,53 @@ export function AssessmentInstructions({ assessment, onCancel, onStart }) {
           className="dialog-close"
           aria-label="Close instructions"
           onClick={onCancel}
+          disabled={starting}
         >
           <X aria-hidden="true" />
         </button>
-        <p className="eyebrow">Development preview</p>
-        <h2 id="assessment-instructions-title">{assessment.title}</h2>
-        <p>{assessment.description}</p>
+        <p className="eyebrow">Before you start</p>
+        <h2 id="assessment-instructions-title">
+          {overview.checkpoint?.title || 'Checkpoint assessment'}
+        </h2>
+        <p>Questions cover only your active roadmap checkpoint.</p>
         <div className="instruction-meta">
           <span>
-            <strong>{assessment.questions || 'Practical task'}</strong>
-            {assessment.questions ? ' questions' : ' assignment'}
+            <strong>10</strong> questions
           </span>
+          {overview.next_difficulty && (
+            <span>
+              <strong>Level {overview.next_difficulty.level}</strong>{' '}
+              {overview.next_difficulty.label}
+            </span>
+          )}
           <span>
-            <strong>{assessment.duration}</strong> estimated
-          </span>
-          <span>
-            <strong>{assessment.difficulty}</strong> level
+            <strong>{overview.daily_usage?.tests_remaining}</strong> left today
           </span>
         </div>
         <ul className="instruction-list">
-          <li>Read each question carefully and choose the best answer.</li>
-          <li>You can move between questions and mark one for review.</li>
-          <li>This preview does not save an attempt or update your account.</li>
+          <li>Questions appear one at a time.</li>
+          <li>
+            After you submit an answer it is locked, and the correct answer and
+            explanation are shown.
+          </li>
+          <li>
+            Starting uses one of today&apos;s assessments, even if you leave
+            before finishing. Unfinished assessments expire after their time
+            limit.
+          </li>
         </ul>
+        {starting && (
+          <p role="status" aria-live="polite">
+            Preparing your questions. This can take up to a minute.
+          </p>
+        )}
+        {error && <AuthStatusMessage type="error">{error}</AuthStatusMessage>}
         <div className="dialog-actions">
           <button
             type="button"
             className="button button--secondary button--small"
             onClick={onCancel}
+            disabled={starting}
           >
             Cancel
           </button>
@@ -296,8 +349,11 @@ export function AssessmentInstructions({ assessment, onCancel, onStart }) {
             type="button"
             className="button button--primary button--small"
             onClick={onStart}
+            disabled={starting}
+            aria-busy={starting}
           >
-            Start Demo Assessment <ArrowRight aria-hidden="true" />
+            {starting ? 'Preparing…' : 'Start Assessment'}{' '}
+            <ArrowRight aria-hidden="true" />
           </button>
         </div>
       </section>
@@ -305,37 +361,28 @@ export function AssessmentInstructions({ assessment, onCancel, onStart }) {
   )
 }
 
-export function QuestionPalette({
-  questions,
-  current,
-  answers,
-  visited,
-  marked,
-  onSelect,
-}) {
+export function QuestionPalette({ questions, current }) {
   return (
-    <aside className="question-palette" aria-label="Question navigation">
+    <aside className="question-palette" aria-label="Question progress">
       <h3>Questions</h3>
       <div className="palette-grid">
         {questions.map((question, index) => {
           const status =
             index === current
               ? 'current'
-              : marked.has(question.id)
-                ? 'marked'
-                : answers[question.id] !== undefined
-                  ? 'answered'
-                  : visited.has(question.id)
-                    ? 'unanswered'
-                    : 'not-visited'
+              : question.answer
+                ? question.answer.is_correct
+                  ? 'correct'
+                  : 'wrong'
+                : 'not-visited'
           return (
             <button
               type="button"
-              key={question.id}
+              key={question.question_id}
               className={`palette-button palette-button--${status}`}
               aria-label={`Question ${index + 1}, ${status.replace('-', ' ')}`}
               aria-current={index === current ? 'step' : undefined}
-              onClick={() => onSelect(index)}
+              disabled
             >
               {index + 1}
             </button>
@@ -347,13 +394,13 @@ export function QuestionPalette({
           <i className="legend-current" /> Current
         </span>
         <span>
-          <i className="legend-answered" /> Answered
+          <i className="legend-correct" /> Correct
         </span>
         <span>
-          <i className="legend-marked" /> Review
+          <i className="legend-wrong" /> Incorrect
         </span>
         <span>
-          <i className="legend-unvisited" /> Not visited
+          <i className="legend-unvisited" /> Not answered
         </span>
       </div>
     </aside>
@@ -361,219 +408,176 @@ export function QuestionPalette({
 }
 
 export function ExamTimer({ seconds }) {
-  const minutes = Math.floor(seconds / 60)
+  const safe = Math.max(seconds, 0)
+  const minutes = Math.floor(safe / 60)
     .toString()
     .padStart(2, '0')
-  const remainder = (seconds % 60).toString().padStart(2, '0')
+  const remainder = (safe % 60).toString().padStart(2, '0')
   return (
     <div
       className="exam-timer"
-      aria-label={`Illustrative time remaining ${minutes} minutes ${remainder} seconds`}
+      aria-label={`Time remaining ${minutes} minutes ${remainder} seconds`}
     >
       <Timer aria-hidden="true" />
       <span>
         {minutes}:{remainder}
       </span>
-      <small>demo timer</small>
+      <small>time left</small>
     </div>
   )
 }
 
+function optionClass(key, selected, answer) {
+  if (answer) {
+    if (key === answer.correct_answer) return 'answer-option is-correct'
+    if (key === answer.selected_answer) return 'answer-option is-wrong'
+    return 'answer-option'
+  }
+  return `answer-option ${selected === key ? 'is-selected' : ''}`
+}
+
 export function ExamInterface({
   assessment,
-  questions,
   current,
-  answers,
-  marked,
-  onAnswer,
-  onNavigate,
-  onToggleMarked,
-  onClear,
-  onSubmit,
+  selected,
   seconds,
-  loading,
+  submitting,
+  error,
+  onSelect,
+  onSubmitAnswer,
+  onNext,
+  onExit,
 }) {
-  if (loading)
-    return (
-      <div className="exam-loading" role="status" aria-live="polite">
-        <CircleAlert aria-hidden="true" />
-        <p>Loading demo questions…</p>
-      </div>
-    )
+  const questions = assessment.questions
   const question = questions[current]
+  const answer = question.answer
+  const isLast = current === questions.length - 1
+  const answeredCount = questions.filter((item) => item.answer).length
   return (
     <section className="exam-shell">
       <div className="exam-header">
         <div>
-          <p className="eyebrow">Development examination preview</p>
-          <h2>{assessment.title}</h2>
+          <p className="eyebrow">
+            Level {assessment.difficulty_level} · {assessment.difficulty_label}
+          </p>
+          <h2>{assessment.checkpoint?.title || 'Checkpoint assessment'}</h2>
           <p>
             Question {current + 1} of {questions.length}
           </p>
         </div>
         <ExamTimer seconds={seconds} />
       </div>
-      <div className="exam-progress" aria-label="Question progress">
-        <span
-          style={{ width: `${((current + 1) / questions.length) * 100}%` }}
-        />
+      <div
+        className="exam-progress"
+        role="progressbar"
+        aria-label="Questions answered"
+        aria-valuenow={answeredCount}
+        aria-valuemin="0"
+        aria-valuemax={questions.length}
+      >
+        <span style={{ width: `${(answeredCount / questions.length) * 100}%` }} />
       </div>
       <div className="exam-layout">
         <div className="exam-question">
           <div className="exam-question-top">
-            <span>{question.skill}</span>
-            <button
-              type="button"
-              className={`mark-question ${marked.has(question.id) ? 'is-marked' : ''}`}
-              aria-pressed={marked.has(question.id)}
-              onClick={() => onToggleMarked(question.id)}
-            >
-              <Flag aria-hidden="true" />{' '}
-              {marked.has(question.id)
-                ? 'Marked for review'
-                : 'Mark for review'}
-            </button>
+            <span>
+              {question.skill}
+              {question.topic ? ` · ${question.topic}` : ''}
+            </span>
           </div>
-          <h3>{question.prompt}</h3>
-          <fieldset>
+          <h3>{question.question_text}</h3>
+          <fieldset disabled={Boolean(answer) || submitting}>
             <legend className="sr-only">Choose one answer</legend>
-            {question.options.map((option, index) => (
-              <label
-                className={`answer-option ${answers[question.id] === index ? 'is-selected' : ''}`}
-                key={option}
-              >
+            {OPTION_KEYS.map((key) => (
+              <label className={optionClass(key, selected, answer)} key={key}>
                 <input
                   type="radio"
-                  name={question.id}
-                  checked={answers[question.id] === index}
-                  onChange={() => onAnswer(question.id, index)}
+                  name={question.question_id}
+                  checked={(answer ? answer.selected_answer : selected) === key}
+                  onChange={() => onSelect(key)}
                 />
-                <span>{option}</span>
+                <span>
+                  {key}. {question.options[key]}
+                </span>
               </label>
             ))}
           </fieldset>
+          {answer && (
+            <div
+              className={`exam-feedback exam-feedback--${answer.is_correct ? 'correct' : 'wrong'}`}
+              role="status"
+              aria-live="polite"
+            >
+              <strong>
+                {answer.is_correct ? (
+                  <>
+                    <Check aria-hidden="true" /> Correct
+                  </>
+                ) : (
+                  <>
+                    <X aria-hidden="true" /> Incorrect
+                  </>
+                )}
+              </strong>
+              <p>
+                Correct answer: {answer.correct_answer}.{' '}
+                {question.options[answer.correct_answer]}
+              </p>
+              <p>{answer.explanation}</p>
+            </div>
+          )}
+          {error && <AuthStatusMessage type="error">{error}</AuthStatusMessage>}
           <div className="exam-actions">
             <button
               type="button"
               className="button button--secondary button--small"
-              onClick={onClear}
-              disabled={answers[question.id] === undefined}
+              onClick={onExit}
             >
-              Clear response
+              Save and exit
             </button>
             <div>
-              <button
-                type="button"
-                className="button button--secondary button--small"
-                onClick={() => onNavigate(current - 1)}
-                disabled={current === 0}
-              >
-                <ArrowLeft aria-hidden="true" /> Previous
-              </button>
-              {current < questions.length - 1 ? (
+              {!answer ? (
                 <button
                   type="button"
                   className="button button--primary button--small"
-                  onClick={() => onNavigate(current + 1)}
+                  onClick={onSubmitAnswer}
+                  disabled={!selected || submitting}
+                  aria-busy={submitting}
                 >
-                  Next <ArrowRight aria-hidden="true" />
+                  {submitting ? 'Checking…' : 'Submit Answer'}
                 </button>
               ) : (
                 <button
                   type="button"
                   className="button button--primary button--small"
-                  onClick={onSubmit}
+                  onClick={onNext}
                 >
-                  Submit Demo Assessment
+                  {isLast ? 'View Results' : 'Next Question'}{' '}
+                  <ArrowRight aria-hidden="true" />
                 </button>
               )}
             </div>
           </div>
         </div>
-        <QuestionPalette
-          questions={questions}
-          current={current}
-          answers={answers}
-          visited={
-            new Set(questions.slice(0, current + 1).map((item) => item.id))
-          }
-          marked={marked}
-          onSelect={onNavigate}
-        />
+        <QuestionPalette questions={questions} current={current} />
       </div>
     </section>
   )
 }
 
-export function SubmissionDialog({
-  questions,
-  answers,
-  marked,
-  onCancel,
-  onConfirm,
-}) {
-  const unanswered = questions.length - Object.keys(answers).length
+export function ExamLoading({ message }) {
   return (
-    <div className="assessment-dialog-backdrop">
-      <section
-        className="assessment-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="submission-title"
-      >
-        <p className="eyebrow">Confirm demo submission</p>
-        <h2 id="submission-title">Ready to finish?</h2>
-        <p>
-          This result is illustrative and will not be saved to your student
-          account.
-        </p>
-        <div className="submission-summary">
-          <span>
-            <strong>{questions.length}</strong>Total questions
-          </span>
-          <span>
-            <strong>{Object.keys(answers).length}</strong>Answered
-          </span>
-          <span>
-            <strong>{unanswered}</strong>Unanswered
-          </span>
-          <span>
-            <strong>{marked.size}</strong>Marked for review
-          </span>
-        </div>
-        <div className="dialog-actions">
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            onClick={onCancel}
-          >
-            Continue Assessment
-          </button>
-          <button
-            type="button"
-            className="button button--primary button--small"
-            onClick={onConfirm}
-          >
-            Confirm Demo Submission <Check aria-hidden="true" />
-          </button>
-        </div>
-      </section>
+    <div className="exam-loading" role="status" aria-live="polite">
+      <CircleAlert aria-hidden="true" />
+      <p>{message}</p>
     </div>
   )
 }
 
-export function AssessmentResults({
-  assessment,
-  questions,
-  answers,
-  seconds,
-  onBack,
-}) {
-  const correct = questions.filter(
-    (question) => answers[question.id] === question.answer,
-  ).length
-  const answered = Object.keys(answers).length
-  const score = Math.round((correct / questions.length) * 100)
+export function AssessmentResults({ data, onBack }) {
+  const { result, answer_review: review } = data
+  const score = Math.round(Number(result.score_percentage))
+  const skills = [...new Set(review.map((item) => item.skill))]
   return (
     <section className="assessment-results">
       <div className="results-heading">
@@ -581,18 +585,20 @@ export function AssessmentResults({
           <Check aria-hidden="true" />
         </span>
         <div>
-          <p className="eyebrow">Illustrative result preview</p>
-          <h2>{assessment.title}</h2>
-          <p>This result is not authoritative and has not been saved.</p>
+          <p className="eyebrow">
+            Level {data.difficulty_level} · {data.target_role_label}
+          </p>
+          <h2>{data.checkpoint?.title || 'Assessment result'}</h2>
+          <p>Your result has been saved to your progress.</p>
         </div>
       </div>
       <div className="results-score">
         <strong>{score}%</strong>
-        <span>Demo score</span>
+        <span>Your score</span>
         <div
           className="portal-progress"
           role="progressbar"
-          aria-label="Illustrative demo score"
+          aria-label="Assessment score"
           aria-valuenow={score}
           aria-valuemin="0"
           aria-valuemax="100"
@@ -605,50 +611,41 @@ export function AssessmentResults({
       </div>
       <div className="results-summary">
         <span>
-          <strong>{correct}</strong>Correct answers
+          <strong>{result.correct_answers}</strong>Correct answers
         </span>
         <span>
-          <strong>{answered - correct}</strong>Incorrect answers
+          <strong>{result.incorrect_answers}</strong>Incorrect answers
         </span>
         <span>
-          <strong>{questions.length - answered}</strong>Unanswered
+          <strong>{result.total_questions}</strong>Total questions
         </span>
         <span>
-          <strong>{Math.max(0, 15 * 60 - seconds)}s</strong>Time used
+          <strong>+{Number(result.growth_points_awarded)}</strong>Career growth
+          points
         </span>
       </div>
       <div className="results-grid">
         <div>
           <h3>Skill-wise performance</h3>
-          {[...new Set(questions.map((question) => question.skill))].map(
-            (skill) => {
-              const skillQuestions = questions.filter(
-                (question) => question.skill === skill,
-              )
-              const skillCorrect = skillQuestions.filter(
-                (question) => answers[question.id] === question.answer,
-              ).length
-              return (
-                <div className="result-skill" key={skill}>
-                  <div>
-                    <span>{skill}</span>
-                    <strong>
-                      {Math.round((skillCorrect / skillQuestions.length) * 100)}
-                      %
-                    </strong>
-                  </div>
-                  <div className="portal-progress">
-                    <span
-                      className="portal-progress-fill portal-progress-fill--blue"
-                      style={{
-                        width: `${(skillCorrect / skillQuestions.length) * 100}%`,
-                      }}
-                    />
-                  </div>
+          {skills.map((skill) => {
+            const items = review.filter((item) => item.skill === skill)
+            const correct = items.filter((item) => item.is_correct).length
+            const percent = Math.round((correct / items.length) * 100)
+            return (
+              <div className="result-skill" key={skill}>
+                <div>
+                  <span>{skill}</span>
+                  <strong>{percent}%</strong>
                 </div>
-              )
-            },
-          )}
+                <div className="portal-progress">
+                  <span
+                    className="portal-progress-fill portal-progress-fill--blue"
+                    style={{ width: `${percent}%` }}
+                  />
+                </div>
+              </div>
+            )
+          })}
         </div>
         <div className="results-learning">
           <h3>Suggested learning areas</h3>
@@ -672,22 +669,5 @@ export function AssessmentResults({
         <RotateCcw aria-hidden="true" /> Return to Assessments
       </button>
     </section>
-  )
-}
-
-export function AssessmentNoResults({ onClear }) {
-  return (
-    <div className="assessment-inline-empty">
-      <Search aria-hidden="true" />
-      <h3>No matching assessments</h3>
-      <p>Try a broader search or clear one or more filters.</p>
-      <button
-        type="button"
-        className="button button--secondary button--small"
-        onClick={onClear}
-      >
-        Clear filters
-      </button>
-    </div>
   )
 }

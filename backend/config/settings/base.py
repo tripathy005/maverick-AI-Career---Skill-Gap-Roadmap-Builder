@@ -196,6 +196,8 @@ REST_FRAMEWORK = {
         "document_upload": "30/hour",
         "assessment_generate": "10/hour",
         "assessment_submit": "60/hour",
+        "assessment_answer": "300/hour",
+        "roadmap_create": "10/hour",
     },
 }
 
@@ -210,6 +212,7 @@ SPECTACULAR_SETTINGS = {
         {"name": "Student Onboarding", "description": "Student onboarding profile and available options."},
         {"name": "Jobs", "description": "Personalized job listings and job search requests."},
         {"name": "Learning Resources", "description": "Learning resource recommendations."},
+        {"name": "Career Roadmap", "description": "Role roadmaps, checkpoint progress and skill gaps."},
         {"name": "Administration and System APIs", "description": "Health and system endpoints."},
     ],
     "SWAGGER_UI_SETTINGS": {

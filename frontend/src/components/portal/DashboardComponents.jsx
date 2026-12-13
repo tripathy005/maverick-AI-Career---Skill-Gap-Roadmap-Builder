@@ -18,6 +18,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import AuthStatusMessage from '../auth/AuthStatusMessage.jsx'
 
 const icons = {
   assessment: BarChart3,
@@ -80,7 +81,7 @@ export function StatCard({ stat }) {
   )
 }
 
-export function ProgressBar({ value, label, tone = 'blue' }) {
+export function ProgressBar({ value, label, tone = 'blue', ariaLabel }) {
   return (
     <div className="progress-wrap">
       {label && (
@@ -95,7 +96,7 @@ export function ProgressBar({ value, label, tone = 'blue' }) {
         aria-valuenow={value}
         aria-valuemin="0"
         aria-valuemax="100"
-        aria-label={label || 'Progress'}
+        aria-label={ariaLabel || label || 'Progress'}
       >
         <span
           className={`portal-progress-fill portal-progress-fill--${tone}`}
@@ -116,7 +117,11 @@ export function StatusBadge({ status }) {
   )
 }
 
-export function AssessmentChart({ data }) {
+export function AssessmentChart({
+  data,
+  caption = 'Illustrative demo scores. These are not your assessment results.',
+  description = 'Illustrative assessment scores',
+}) {
   if (!data.length) return null
 
   const first = data[0]
@@ -139,7 +144,7 @@ export function AssessmentChart({ data }) {
       <div
         className="assessment-chart"
         role="img"
-        aria-label={`Illustrative assessment scores: ${data.map(({ label, score }) => `${label} ${score}%`).join(', ')}`}
+        aria-label={`${description}: ${data.map(({ label, score }) => `${label} ${score}%`).join(', ')}`}
       >
         <div className="chart-y-axis" aria-hidden="true">
           {[100, 75, 50, 25, 0].map((tick) => <span key={tick}>{tick}%</span>)}
@@ -155,61 +160,69 @@ export function AssessmentChart({ data }) {
           {points.map(({ label, score, x, y }, index) => (
             <span
               className={`chart-point ${index === points.length - 1 ? 'chart-point--last' : ''}`}
-              key={label}
+              key={`${label}-${index}`}
               style={{ left: `${x}%`, top: `${y}%` }}
-              title={`${label}: ${score}% illustrative score`}
+              title={`${label}: ${score}%`}
             />
           ))}
         </div>
         <div className="chart-x-axis" aria-hidden="true">
-          {data.map((item) => <span key={item.label}>{item.label}</span>)}
+          {data.map((item, index) => <span key={`${item.label}-${index}`}>{item.label}</span>)}
         </div>
       </div>
-      <p className="chart-caption">
-        Illustrative demo scores. These are not your assessment results.
-      </p>
+      <p className="chart-caption">{caption}</p>
     </div>
   )
 }
+function skillGapText(skill) {
+  if (skill.current === null) {
+    return skill.evidence === 'insufficient_evidence'
+      ? 'More answers needed'
+      : 'Not assessed yet'
+  }
+  return skill.gap === 0 ? 'On target' : `${skill.gap}% remaining gap`
+}
+
 export function SkillGapList({ skills }) {
   return (
     <div className="skill-list">
       {skills.map((skill) => (
         <article className="skill-row" key={skill.name}>
-          {(() => {
-            const gap = Math.max(skill.target - skill.current, 0)
-            return (
-              <>
-                <div className="skill-row-top">
-                  <div>
-                    <strong>{skill.name}</strong>
-                    <span>
-                      {gap === 0 ? 'On target' : `${gap}% remaining gap`}
-                    </span>
-                  </div>
-                  <small>
-                    Current {skill.current}% · Target {skill.target}%
-                  </small>
-                </div>
-                <div className="skill-track">
-                  <span
-                    className="skill-target"
-                    style={{ width: `${skill.target}%` }}
-                  />
-                  <span
-                    className={`skill-current skill-current--${skill.tone}`}
-                    style={{ width: `${skill.current}%` }}
-                  />
-                </div>
-                <div className="skill-row-bottom">
-                  <span>Demonstrated proficiency</span>
-                  <button type="button" className="text-action" disabled>
-                    {skill.action} <ArrowRight aria-hidden="true" />
-                  </button>
-                </div>
-              </>
-            )
-          })()}
+          <div className="skill-row-top">
+            <div>
+              <strong>{skill.name}</strong>
+              <span>{skillGapText(skill)}</span>
+            </div>
+            <small>
+              {skill.current === null
+                ? `Target ${skill.target}%`
+                : `Current ${skill.current}% · Target ${skill.target}%`}
+            </small>
+          </div>
+          <div className="skill-track">
+            <span
+              className="skill-target"
+              style={{ width: `${skill.target}%` }}
+            />
+            {skill.current !== null && (
+              <span
+                className={`skill-current skill-current--${skill.tone}`}
+                style={{ width: `${skill.current}%` }}
+              />
+            )}
+          </div>
+          <div className="skill-row-bottom">
+            <span>Demonstrated proficiency</span>
+            {skill.to ? (
+              <Link className="text-action" to={skill.to}>
+                {skill.action} <ArrowRight aria-hidden="true" />
+              </Link>
+            ) : (
+              <button type="button" className="text-action" disabled>
+                {skill.action} <ArrowRight aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </article>
       ))}
     </div>
@@ -222,7 +235,7 @@ export function RoadmapTimeline({ milestones }) {
       {milestones.map((milestone) => (
         <article
           className={`roadmap-item roadmap-item--${milestone.status.toLowerCase().replace(' ', '-')}`}
-          key={milestone.title}
+          key={milestone.id ?? milestone.title}
         >
           <div className="roadmap-marker" aria-hidden="true">
             {milestone.status === 'Completed' ? (
@@ -247,7 +260,11 @@ export function RoadmapTimeline({ milestones }) {
             <div className="roadmap-meta">
               <span>{milestone.skills}</span>
               {milestone.status !== 'Upcoming' && (
-                <ProgressBar value={milestone.progress} label="" />
+                <ProgressBar
+                  value={milestone.progress}
+                  label=""
+                  ariaLabel={`${milestone.title} progress`}
+                />
               )}
             </div>
           </div>
@@ -285,7 +302,7 @@ export function AssessmentsTable({ assessments }) {
   return (
     <div className="assessment-table-wrap">
       <table className="assessment-table">
-        <caption className="sr-only">Recent illustrative assessments</caption>
+        <caption className="sr-only">Recent assessments</caption>
         <thead>
           <tr>
             <th scope="col">Assessment</th>
@@ -300,7 +317,7 @@ export function AssessmentsTable({ assessments }) {
         </thead>
         <tbody>
           {assessments.map((assessment) => (
-            <tr key={assessment.name}>
+            <tr key={assessment.id ?? assessment.name}>
               <td>
                 <strong>{assessment.name}</strong>
                 <small>{assessment.related}</small>
@@ -312,14 +329,14 @@ export function AssessmentsTable({ assessments }) {
                 <StatusBadge status={assessment.status} />
               </td>
               <td>
-                <button
-                  type="button"
+                <Link
                   className="icon-action"
-                  disabled
-                  title="Results will be available after assessment integration"
+                  to="/assessments"
+                  title="Open assessments"
+                  aria-label="Open assessments"
                 >
                   <ChevronRight aria-hidden="true" />
-                </button>
+                </Link>
               </td>
             </tr>
           ))}
@@ -425,14 +442,14 @@ export function LoadingSkeleton() {
   )
 }
 
-export function ErrorState({ onRetry }) {
+export function ErrorState({ onRetry, message }) {
   return (
     <div className="error-state" role="alert">
       <CircleAlert aria-hidden="true" />
-      <h3>We couldn’t load the demo dashboard</h3>
+      <h3>We couldn’t load your dashboard</h3>
       <p>
-        Please try again. Technical details are intentionally hidden from the
-        interface.
+        {message ||
+          'Please try again. Technical details are intentionally hidden from the interface.'}
       </p>
       <button
         type="button"
@@ -441,6 +458,60 @@ export function ErrorState({ onRetry }) {
       >
         Try again
       </button>
+    </div>
+  )
+}
+
+export function PlaceholderCard({ title, eyebrow, description }) {
+  return (
+    <SectionCard title={title} eyebrow={eyebrow}>
+      <EmptyState
+        title="Available soon"
+        description={
+          description ||
+          'This section will show your own data once it is connected to your account.'
+        }
+      />
+    </SectionCard>
+  )
+}
+
+export function CreateRoadmapState({ studentName = 'there', onCreate, pending, error }) {
+  return (
+    <div className="new-student-state">
+      <div>
+        <span className="new-student-icon">
+          <Target aria-hidden="true" />
+        </span>
+        <p className="eyebrow">Onboarding complete</p>
+        <h2>Create your career roadmap.</h2>
+        <p>
+          Welcome, {studentName}. We will build a step-by-step roadmap for the
+          target role in your profile, with checkpoints, estimated durations and
+          assessments matched to each stage.
+        </p>
+        {pending && (
+          <p role="status" aria-live="polite">
+            Creating your roadmap. The first roadmap for a role can take up to
+            a minute.
+          </p>
+        )}
+        {error && <AuthStatusMessage type="error">{error}</AuthStatusMessage>}
+      </div>
+      <div className="new-student-actions">
+        <button
+          type="button"
+          className="button button--primary"
+          onClick={onCreate}
+          disabled={pending}
+          aria-busy={pending}
+        >
+          {pending ? 'Creating Roadmap…' : 'Create Career Roadmap'}
+        </button>
+        <Link className="button button--secondary" to="/profile">
+          Review Target Role
+        </Link>
+      </div>
     </div>
   )
 }

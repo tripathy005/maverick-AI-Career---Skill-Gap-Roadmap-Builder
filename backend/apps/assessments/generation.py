@@ -1,7 +1,11 @@
-"""Assessment generation: eligibility, AI call (no locks held), validation, dedup and atomic publication."""
+"""Assessment generation: eligibility, AI call (no locks held), validation, dedup and atomic publication.
+
+Every assessment is scoped to the student's active roadmap checkpoint. The AI receives only the
+immediately preceding submitted exam for that checkpoint as question history, and new questions
+are checked for repeats against the preceding exam only (not the student's whole history).
+"""
 import logging
 import uuid
-from collections import Counter
 from datetime import timedelta
 from time import monotonic
 
@@ -10,29 +14,24 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.ai_engine.openrouter import OpenRouterClient, OpenRouterError
-from apps.learning_resources.personalization import profile_skill_levels
 from apps.onboarding import options as onboarding_options
 from apps.onboarding.models import OnboardingProfile
+from apps.roadmaps import services as roadmap_services
+from apps.roadmaps.models import CheckpointProgress, RoadmapEnrollment
 
 from . import policy
-from .constants import (
-    DIFFICULTY_ALGORITHM_VERSION,
-    MAX_ALLOWED_SKILLS,
-    PROMPT_VERSION,
-    QUESTION_COUNT,
-    SUPPORTING_SKILLS,
-)
+from .constants import DIFFICULTY_ALGORITHM_VERSION, PROMPT_VERSION, QUESTION_COUNT
 from .dedup import find_duplicates
-from .models import Assessment, AssessmentQuestion, GenerationLease, StudentAnswer
+from .models import Assessment, AssessmentQuestion, GenerationLease
 from .prompts import build_messages, response_json_schema
 from .validation import InvalidAssessment, validate_assessment
 
 logger = logging.getLogger("maverick.assessments")
 User = get_user_model()
 
-HISTORY_SIMILARITY_WINDOW = 300   # recent questions compared lexically
-PROMPT_PREVIOUS_QUESTIONS = 40    # recent questions summarized for the model
-PROMPT_TEXT_CHARS = 160
+PROMPT_TEXT_CHARS = 300
+PROMPT_ANSWER_CHARS = 200
+PROMPT_AVOID_QUESTIONS = 30
 
 
 class GenerationRejected(Exception):
@@ -99,58 +98,66 @@ def release_lease(student, token):
 
 # ---------------------------------------------------------------- AI context
 
-def allowed_skills(profile):
-    """Canonical skill names (same vocabulary as learning-resource search) for question tagging."""
-    return list(profile_skill_levels(profile))[:MAX_ALLOWED_SKILLS]
+def last_submitted_exam(student, role, checkpoint):
+    """The student's most recent submitted exam for this checkpoint, the only exam sent to the AI."""
+    return (
+        Assessment.objects.filter(
+            student=student, target_role=role, checkpoint=checkpoint, status=Assessment.Status.COMPLETED,
+        )
+        .select_related("result").prefetch_related("questions", "answers")
+        .order_by("-submitted_at").first()
+    )
 
 
-def build_student_context(profile, plan, role, previous_texts):
-    """Minimized, untrusted student data. No name, email, college or free-text project descriptions."""
+def _previous_exam_context(exam):
+    if exam is None:
+        return None
+    answers = {answer.question_id: answer for answer in exam.answers.all()}
+    questions = []
+    for question in exam.questions.all():
+        answer = answers.get(question.id)
+        questions.append({
+            "question_text": question.question_text[:PROMPT_TEXT_CHARS],
+            "topic": question.topic,
+            "skill": question.skill,
+            "correct_answer_text": question.options.get(question.correct_answer, "")[:PROMPT_ANSWER_CHARS],
+            "student_answer_text": (
+                question.options.get(answer.selected_option, "")[:PROMPT_ANSWER_CHARS] if answer else None
+            ),
+            "is_correct": bool(answer and answer.is_correct),
+            "explanation": question.explanation[:PROMPT_ANSWER_CHARS],
+        })
+    result = getattr(exam, "result", None)
+    return {
+        "difficulty_level": exam.difficulty_level,
+        "score_percentage": float(result.score_percentage) if result else None,
+        "questions": questions,
+    }
+
+
+def build_student_context(profile, plan, role, checkpoint, previous_exam, avoid_texts):
+    """Minimized, untrusted context. No name, email, college, self-reported skills or older exam history."""
     labels = {
         "role": dict(onboarding_options.TARGET_JOB_ROLES),
         "domain": dict(onboarding_options.CAREER_DOMAINS),
-        "qualification": dict(onboarding_options.QUALIFICATIONS),
-        "status": dict(onboarding_options.CURRENT_STATUSES),
         "experience": dict(onboarding_options.WORK_EXPERIENCE),
-        "objective": dict(onboarding_options.CAREER_OBJECTIVES),
     }
-    knowledge = list(profile.knowledge.all()[:100])
-    completed = list(
-        Assessment.objects.filter(student=profile.user, target_role=role, status=Assessment.Status.COMPLETED)
-        .select_related("result").order_by("-submitted_at")[:5]
-    )
-    wrong = Counter(
-        StudentAnswer.objects.filter(assessment__in=completed, is_correct=False)
-        .values_list("question__skill", flat=True)
-    )
     return {
         "target_role": labels["role"].get(role, role),
         "career_domain": labels["domain"].get(profile.career_domain, profile.career_domain),
+        "experience_level": labels["experience"].get(profile.work_experience, ""),
         "requested_difficulty": plan.level,
         "difficulty_label": plan.label,
-        "education": {
-            "qualification": labels["qualification"].get(profile.qualification, ""),
-            "specialization": profile.specialization[:150],
-            "current_status": labels["status"].get(profile.current_status, ""),
+        "active_checkpoint": {
+            "title": checkpoint.title,
+            "description": checkpoint.description,
+            "learning_objectives": list(checkpoint.learning_objectives),
+            "assessment_scope": checkpoint.assessment_scope,
         },
-        "experience_level": labels["experience"].get(profile.work_experience, ""),
-        "career_objective": labels["objective"].get(profile.career_objective, ""),
-        "existing_skills": [
-            {"name": entry.name, "category": entry.category, "self_reported_proficiency": entry.proficiency}
-            for entry in knowledge if entry.proficiency != "beginner"
-        ],
-        # Onboarding has no separate "currently learning" field; beginner-level entries are the closest signal.
-        "skills_currently_learning": [entry.name for entry in knowledge if entry.proficiency == "beginner"],
-        "tools_and_technologies": list(profile.tools_and_technologies[:50]),
-        "certifications_self_declared": list(profile.certifications[:50]),
-        "previous_assessments": [
-            {"difficulty_level": item.difficulty_level, "score_percentage": float(item.result.score_percentage)}
-            for item in completed if hasattr(item, "result")
-        ],
-        "allowed_skills": allowed_skills(profile),
-        "supporting_skills": list(SUPPORTING_SKILLS),
-        "weak_skills": [skill for skill, _ in wrong.most_common(5)],
-        "previous_questions": [text[:PROMPT_TEXT_CHARS] for text in previous_texts[:PROMPT_PREVIOUS_QUESTIONS]],
+        "allowed_topics": list(checkpoint.topics),
+        "allowed_skills": list(checkpoint.related_skill_keys),
+        "previous_exam": _previous_exam_context(previous_exam),
+        "avoid_questions": [text[:PROMPT_TEXT_CHARS] for text in avoid_texts[:PROMPT_AVOID_QUESTIONS]],
     }
 
 
@@ -163,6 +170,10 @@ def generate_assessment(student, requested_role=None):
     if profile is None:
         raise GenerationRejected("ONBOARDING_REQUIRED", "Complete your onboarding profile first.", 400)
     role = resolve_target_role(profile, requested_role)
+    try:
+        _, progress = roadmap_services.active_checkpoint(student, role)
+    except roadmap_services.RoadmapRejected as rejection:
+        raise GenerationRejected(rejection.error_code, str(rejection), rejection.status) from None
 
     usage = policy.daily_usage(student)
     if usage["tests_used"] >= usage["daily_limit"]:
@@ -175,22 +186,21 @@ def generate_assessment(student, requested_role=None):
             "GENERATION_IN_PROGRESS", "An assessment is already being generated. Please wait.", 409,
         )
     try:
-        return _generate_with_lease(student, profile, role, timeout)
+        return _generate_with_lease(student, profile, role, progress.checkpoint, timeout)
     finally:
         release_lease(student, token)
 
 
-def _generate_with_lease(student, profile, role, timeout):
+def _generate_with_lease(student, profile, role, checkpoint, timeout):
     plan = policy.plan_next_assessment(student, role)
-    history_rows = list(
-        AssessmentQuestion.objects.filter(student=student, target_role=role)
-        .order_by("-assessment__created_at", "question_number")
-        .values_list("fingerprint", "question_text")
+    previous_exam = last_submitted_exam(student, role, checkpoint)
+    # "The last exam": the immediately preceding generated exam (even if never submitted, the student
+    # saw it) and the last submitted exam for this checkpoint. Older exams are not loaded.
+    recent_ids = {plan.previous_assessment_id, previous_exam.id if previous_exam else None} - {None}
+    history = list(
+        AssessmentQuestion.objects.filter(assessment_id__in=recent_ids)
+        .order_by("assessment_id", "question_number").values_list("fingerprint", "question_text")
     )
-    all_fingerprints = [(digest, "") for digest, _ in history_rows]
-    recent = history_rows[:HISTORY_SIMILARITY_WINDOW]
-    history = recent + all_fingerprints[len(recent):]
-    previous_texts = [text for _, text in recent]
 
     try:
         client = get_ai_client()
@@ -198,16 +208,15 @@ def _generate_with_lease(student, profile, role, timeout):
         logger.error("AI provider is not configured.")
         raise GenerationRejected("AI_UNAVAILABLE", "Assessment generation is temporarily unavailable.", 503) from None
 
-    context = build_student_context(profile, plan, role, previous_texts)
+    context = build_student_context(profile, plan, role, checkpoint, previous_exam, [text for _, text in history])
+    schema = response_json_schema(context["allowed_skills"], context["allowed_topics"])
     deadline = monotonic() + timeout
     questions = None
     for attempt in range(1, policy.max_generation_attempts() + 1):
         if monotonic() >= deadline - 2:
             break
         try:
-            payload = client.chat_json(
-                build_messages(context), json_schema=response_json_schema(context["allowed_skills"]), deadline=deadline,
-            )
+            payload = client.chat_json(build_messages(context), json_schema=schema, deadline=deadline)
         except OpenRouterError as error:
             logger.warning("Assessment generation provider failure.", extra={"ai_error": error.code, "attempt": attempt})
             if error.code == "malformed_json" or (error.code == "invalid_response" and monotonic() < deadline - 5):
@@ -220,6 +229,7 @@ def _generate_with_lease(student, profile, role, timeout):
         try:
             candidates = validate_assessment(
                 payload, requested_difficulty=plan.level, allowed_skills=context["allowed_skills"],
+                allowed_topics=context["allowed_topics"],
             )
         except InvalidAssessment as error:
             logger.warning("AI assessment failed validation.", extra={"reason": str(error), "attempt": attempt})
@@ -227,10 +237,10 @@ def _generate_with_lease(student, profile, role, timeout):
         duplicates = find_duplicates(candidates, history)
         if duplicates:
             logger.info("AI assessment contained repeated questions.", extra={"count": len(duplicates), "attempt": attempt})
-            context["previous_questions"] = (
+            context["avoid_questions"] = (
                 [candidates[index]["question_text"][:PROMPT_TEXT_CHARS] for index in sorted(duplicates)]
-                + context["previous_questions"]
-            )[:PROMPT_PREVIOUS_QUESTIONS + QUESTION_COUNT]
+                + context["avoid_questions"]
+            )[:PROMPT_AVOID_QUESTIONS]
             continue
         questions = candidates
         break
@@ -241,10 +251,10 @@ def _generate_with_lease(student, profile, role, timeout):
             "We could not generate a valid assessment right now. No daily attempt was used. Please try again.",
             503,
         )
-    return publish(student, profile, role, plan, questions, client.model)
+    return publish(student, profile, role, plan, checkpoint, questions, client.model)
 
 
-def publish(student, profile, role, plan, questions, model_name):
+def publish(student, profile, role, plan, checkpoint, questions, model_name):
     now = timezone.now()
     try:
         with transaction.atomic():
@@ -256,10 +266,19 @@ def publish(student, profile, role, plan, questions, model_name):
             current = policy.plan_next_assessment(student, role)
             if current.sequence_number != plan.sequence_number:
                 raise GenerationRejected("GENERATION_CONFLICT", "Please retry generating your assessment.", 409)
+            # The checkpoint may have completed (via a submission) while the AI call ran.
+            still_active = CheckpointProgress.objects.filter(
+                enrollment__student=student, enrollment__role_key=role,
+                enrollment__status=RoadmapEnrollment.Status.ACTIVE,
+                checkpoint=checkpoint, status=CheckpointProgress.Status.ACTIVE,
+            ).exists()
+            if not still_active:
+                raise GenerationRejected("GENERATION_CONFLICT", "Please retry generating your assessment.", 409)
             assessment = Assessment.objects.create(
                 student=student,
                 target_role=role,
                 career_domain=profile.career_domain,
+                checkpoint=checkpoint,
                 sequence_number=plan.sequence_number,
                 previous_assessment_id=plan.previous_assessment_id,
                 difficulty_level=plan.level,
@@ -274,7 +293,7 @@ def publish(student, profile, role, plan, questions, model_name):
             AssessmentQuestion.objects.bulk_create([
                 AssessmentQuestion(
                     assessment=assessment, student=student, target_role=role,
-                    question_number=question["question_number"], skill=question["skill"],
+                    question_number=question["question_number"], skill=question["skill"], topic=question["topic"],
                     question_type=question["question_type"], difficulty_level=question["difficulty_level"],
                     question_text=question["question_text"], options=question["options"],
                     correct_answer=question["correct_answer"], explanation=question["explanation"],

@@ -86,6 +86,8 @@ export function toApiError(error) {
   }
   apiError.fieldErrors = data?.errors || {}
   apiError.code = error.code
+  // Backend business error code, for example ROADMAP_NOT_FOUND.
+  apiError.errorCode = typeof data?.error_code === 'string' ? data.error_code : undefined
   return apiError
 }
 

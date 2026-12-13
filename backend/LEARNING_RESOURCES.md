@@ -59,17 +59,20 @@ Assessment questions are tagged with the same skill names. The assessment prompt
 
 ### Scheduling at 06:00 IST
 
-The repository contains no scheduler. The recommended setup, which needs team approval because it adds a paid Render service, is a **Render Cron Job**:
+The daily refresh runs as a free GitHub Actions scheduled workflow, [`.github/workflows/daily-learning-refresh.yml`](../.github/workflows/daily-learning-refresh.yml). It runs on GitHub's machines and connects directly to the Neon database. It doesn't use the Render web service, so Render's free plan and gunicorn's timeout don't affect it.
 
 | Setting | Value |
 | --- | --- |
-| Root directory | `backend` |
-| Build command | `pip install -r requirements.txt` |
-| Command | `python manage.py refresh_learning_resources && python manage.py process_learning_resource_requests` |
-| Schedule | `30 0 * * *` (00:30 UTC = 06:00 IST) |
-| Environment | The same values as the web service: `DATABASE_URL`, `DJANGO_SETTINGS_MODULE`, `DJANGO_SECRET_KEY`, `APIFY_API_TOKEN`, `OPENROUTER_API_KEY` and the other `OPENROUTER_*` and `LEARNING_*` settings |
+| Schedule | `30 0 * * *` (00:30 UTC = 06:00 IST). GitHub can start scheduled runs 10–30 minutes late. |
+| Commands | `refresh_learning_resources --check-config`, then `refresh_learning_resources`, then `process_learning_resource_requests` |
+| Settings module | `config.settings.jobs`: the base settings without production's web-only checks (hosts, CORS, Gmail) |
+| Repository secrets | `DATABASE_URL`, `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY`, `APIFY_API_TOKEN`, `OPENROUTER_API_KEY`. Copy the same values from the Render web service. |
+| Other settings | Code defaults, the same as `.env.example` |
 
-The cron job runs outside the web request, so gunicorn's request timeout doesn't apply.
+- GitHub runs scheduled workflows only from the default branch (`main`), and turns them off after 60 days without repository activity.
+- Run the workflow manually from the Actions tab with **Run workflow**. A manual run is a dry run unless you clear **dry_run**.
+- The workflow doesn't run migrations. Apply new migrations to Neon before the next 06:00 run.
+- The refresh exits with an error when no student has completed onboarding, so the run shows as failed until real students exist.
 
 ## PowerShell setup and testing
 
