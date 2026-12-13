@@ -25,15 +25,17 @@ export default function DocumentDropzone({
         setDragging(false)
         select(event.dataTransfer.files)
       }}>
-      <p id={id}>{formatHint}</p>
       <input ref={picker} type="file" hidden accept={accept} multiple={multiple} onChange={(event) => {
         select(event.target.files)
         event.target.value = ''
       }} />
-      <button type="button" className="button button--secondary button--small"
-        onClick={() => picker.current?.click()} aria-describedby={id} disabled={busy}>
-        {browseLabel}
-      </button>
+      <div className="student-dropzone-prompt">
+        <p id={id}>{formatHint}</p>
+        <button type="button" className="button button--secondary button--small"
+          onClick={() => picker.current?.click()} aria-describedby={id} disabled={busy}>
+          {browseLabel}
+        </button>
+      </div>
       {children}
     </div>
   )

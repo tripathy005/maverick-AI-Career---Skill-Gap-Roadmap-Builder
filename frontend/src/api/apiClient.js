@@ -48,13 +48,15 @@ const api = axios.create({
 })
 const refreshClient = axios.create({
   baseURL: apiBase,
-  timeout: 10000,
+  timeout: 20000,
   withCredentials: true,
   headers: { Accept: 'application/json' },
   responseType: 'json',
 })
 
 let pendingRefresh = null
+const sessionReadTimeout = 20_000
+const sessionReadDelays = [750, 1750]
 
 export const getPendingRefresh = () => pendingRefresh?.promise
 
@@ -64,6 +66,7 @@ function isAuthPath(url = '') {
     '/auth/login/',
     '/auth/register/',
     '/auth/token/refresh/',
+    '/auth/me/',
     '/auth/logout/',
     '/auth/forgot-password/',
     '/auth/reset-password/',
@@ -97,38 +100,85 @@ export function toApiError(error) {
   return apiError
 }
 
-export async function getCsrfToken() {
-  const response = await api.get('/auth/csrf/')
-  if (!response.data?.csrfToken)
-    throw new Error('The security token response was invalid.')
-  return response.data.csrfToken
+export function sessionRequestError(error, stage) {
+  const apiError = toApiError(error)
+  apiError.authStage = stage
+  return apiError
+}
+
+export function isRejectedRefresh(error) {
+  return error.status === 401 && error.authStage === 'refresh'
+}
+
+function canRetrySessionRead(error) {
+  return error.status >= 500 ||
+    (!error.status && ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code))
+}
+
+// Only session reads are safe to repeat after a timeout or upstream error.
+export async function getSessionRead(path, stage, isCurrent) {
+  for (let attempt = 0; ; attempt += 1) {
+    if (!isCurrent()) throw new axios.CanceledError()
+    try {
+      const { data } = await api.get(path, {
+        timeout: sessionReadTimeout,
+        // Keep the HTTP status when an upstream proxy sends an HTML error page.
+        transitional: { silentJSONParsing: true },
+      })
+      return data
+    } catch (error) {
+      const failure = sessionRequestError(error, stage)
+      const delay = sessionReadDelays[attempt]
+      if (!isCurrent() || delay === undefined || !canRetrySessionRead(failure)) throw failure
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+}
+
+export async function getCsrfToken(isCurrent) {
+  try {
+    const data = isCurrent
+      ? await getSessionRead('/auth/csrf/', 'csrf', isCurrent)
+      : (await api.get('/auth/csrf/')).data
+    if (typeof data?.csrfToken !== 'string' || !data.csrfToken)
+      throw new Error('The security token response was invalid.')
+    return data.csrfToken
+  } catch (error) {
+    throw sessionRequestError(error, 'csrf')
+  }
 }
 
 // The caller holds the auth queue while exchanging and rotating the cookie.
-export async function exchangeRefreshCookie() {
-  const token = await getCsrfToken()
-  const response = await refreshClient.post(
-    '/auth/token/refresh/',
-    {},
-    { headers: { 'X-CSRFToken': token } },
-  )
-  if (!response.data?.access)
-    throw new Error('The session response was invalid.')
-  return response.data.access
+export async function exchangeRefreshCookie(isCurrent) {
+  const token = await getCsrfToken(isCurrent)
+  if (isCurrent && !isCurrent()) throw new axios.CanceledError()
+  try {
+    const { data } = await refreshClient.post(
+      '/auth/token/refresh/',
+      {},
+      { headers: { 'X-CSRFToken': token } },
+    )
+    if (typeof data?.access !== 'string' || !data.access)
+      throw new Error('The session response was invalid.')
+    return data.access
+  } catch (error) {
+    throw sessionRequestError(error, 'refresh')
+  }
 }
 
 export async function refreshAccessToken() {
   if (isSessionChanging()) throw new Error('The session is changing.')
   const generation = getSessionGeneration()
+  const isCurrent = () => generation === getSessionGeneration()
   if (pendingRefresh?.generation === generation) return pendingRefresh.promise
   const promise = queueAuthRequest(async () => {
-    const access = await exchangeRefreshCookie()
-    if (generation === getSessionGeneration()) setAccessToken(access)
+    const access = await exchangeRefreshCookie(isCurrent)
+    if (isCurrent()) setAccessToken(access)
     return access
   })
     .catch((error) => {
       const apiError = toApiError(error)
-      if (apiError.status === 401 && generation === getSessionGeneration()) clearAccessToken()
+      if (isRejectedRefresh(apiError) && isCurrent()) clearAccessToken()
       throw apiError
     })
     .finally(() => {
@@ -151,7 +201,7 @@ api.interceptors.request.use(async (config) => {
     try {
       await refreshAccessToken()
     } catch (error) {
-      if (error.status === 401 && generation === getSessionGeneration()) expireSession()
+      if (isRejectedRefresh(error) && generation === getSessionGeneration()) expireSession()
       throw error
     }
     if (generation !== getSessionGeneration()) throw new Error('The session changed before the request was sent.')
@@ -185,9 +235,10 @@ api.interceptors.response.use(
           return api(original)
         }
       } catch (refreshError) {
-        if (refreshError.status === 401 && original._sessionGeneration === getSessionGeneration()) {
+        if (isRejectedRefresh(refreshError) && original._sessionGeneration === getSessionGeneration()) {
           expireSession()
         }
+        return Promise.reject(refreshError)
       }
     }
     return Promise.reject(toApiError(error))

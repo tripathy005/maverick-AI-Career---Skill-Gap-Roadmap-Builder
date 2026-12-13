@@ -10,12 +10,12 @@ export const jobFilterDefaults = {
   sort: 'Recommended',
 }
 
-export function useJobFilters(records) {
+export function useJobFilters(records, savedRecords) {
   const [filters, setFilters] = useState(jobFilterDefaults)
   const [category, setCategory] = useState('All Opportunities')
   const filteredJobs = useMemo(
     () =>
-      records
+      (category === 'Saved Opportunities' ? savedRecords : records)
         .filter((job) => {
           const query = filters.query.trim().toLowerCase()
           const searchable = [
@@ -30,15 +30,14 @@ export function useJobFilters(records) {
           return (
             (!query || searchable.includes(query)) &&
             (category === 'All Opportunities' ||
+              category === 'Saved Opportunities' ||
               (category === 'Recommended for You'
                 ? job.match !== null
-                : category === 'Saved Opportunities'
-                  ? job.saved
-                  : category === 'Full-time Jobs'
-                    ? job.type === 'Full-time'
-                    : category === 'Internships'
-                      ? job.type === 'Internship'
-                      : job.type === 'Part-time')) &&
+                : category === 'Full-time Jobs'
+                  ? job.type === 'Full-time'
+                  : category === 'Internships'
+                    ? job.type === 'Internship'
+                    : job.type === 'Part-time')) &&
             (filters.type === 'All Types' || job.type === filters.type) &&
             (filters.arrangement === 'All Arrangements' ||
               job.arrangement === filters.arrangement) &&
@@ -57,7 +56,7 @@ export function useJobFilters(records) {
               ? (b.match || -1) - (a.match || -1)
               : 0,
         ),
-    [category, filters, records],
+    [category, filters, records, savedRecords],
   )
   function updateFilter(key, value) {
     setFilters((current) => ({ ...current, [key]: value }))
