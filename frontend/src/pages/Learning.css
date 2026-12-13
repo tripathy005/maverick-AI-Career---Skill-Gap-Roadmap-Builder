@@ -42,8 +42,7 @@
 }
 
 .learning-stat-card,
-.learning-resource-card,
-.learning-skeleton {
+.learning-resource-card {
   min-inline-size: 0;
   padding: 1rem;
   border: 1px solid var(--color-border);
@@ -493,26 +492,6 @@ body:has(.learning-filter-dialog[open]) {
   color: var(--color-text-secondary);
   font-size: 0.8125rem;
 }
-
-.learning-skeleton {
-  display: grid;
-  align-content: space-between;
-  gap: 0.75rem;
-}
-
-.learning-skeleton--stats { min-block-size: 7rem; }
-.learning-skeleton--row { min-block-size: 5rem; }
-.learning-skeleton--resources { min-block-size: 14rem; }
-
-.learning-skeleton span {
-  inline-size: 75%;
-  block-size: 0.75rem;
-  border-radius: 0.25rem;
-  background: var(--color-background-secondary);
-}
-
-.learning-skeleton span:first-child { inline-size: 35%; }
-.learning-skeleton span:last-child { inline-size: 55%; }
 
 @container learning (min-width: 16rem) {
   .learning-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

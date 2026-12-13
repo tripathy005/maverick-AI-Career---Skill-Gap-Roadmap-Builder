@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { BookOpen, CircleAlert, Search } from 'lucide-react'
+import { Skeleton } from '../components/common/Skeleton.jsx'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import {
   PageHeader,
@@ -49,17 +50,69 @@ function CoverageNotice({ data, searching, message, onFind }) {
   )
 }
 
-function LearningPlaceholder({ kind, label }) {
+function LearningPlaceholder({ kind, label, showToolbar }) {
   const count = kind === 'stats' ? 4 : kind === 'resources' ? 3 : 1
   const layout = { stats: 'learning-stats-grid', resources: 'learning-resource-grid', row: 'continue-learning-list' }[kind]
+
   return (
-    <div className={layout} role="status">
+    <div role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
-      {Array.from({ length: count }, (_, index) => (
-        <div key={index} className={`learning-skeleton learning-skeleton--${kind}`} aria-hidden="true">
-          <span /><span /><span />
+      {showToolbar && (
+        <div className="learning-toolbar" aria-hidden="true">
+          <div className="learning-toolbar-top">
+            <div className="learning-search"><Skeleton height="2.75rem" /></div>
+            <div className="learning-filter-trigger"><Skeleton height="2.75rem" /></div>
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+              <Skeleton width="3.5rem" height="0.75rem" />
+              <Skeleton height="2.75rem" />
+            </div>
+          </div>
+          <div className="learning-filter-inline">
+            {[0, 1, 2, 3, 4].map((index) => (
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5" key={index}>
+                <Skeleton width="4rem" height="0.75rem" />
+                <Skeleton height="2.75rem" />
+              </div>
+            ))}
+          </div>
+          <Skeleton width="5rem" height="0.75rem" />
         </div>
-      ))}
+      )}
+      <div className={layout} aria-hidden="true">
+        {Array.from({ length: count }, (_, index) => kind === 'stats' ? (
+          <div key={index} className="learning-stat-card">
+            <Skeleton width="85%" height="0.875rem" />
+            <Skeleton width="2rem" height="1.5rem" />
+            <Skeleton width="55%" height="0.75rem" />
+          </div>
+        ) : kind === 'row' ? (
+          <div key={index} className="continue-learning-item">
+            <Skeleton className="continue-icon" />
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+              <Skeleton width="13rem" height="1rem" />
+              <Skeleton width="8rem" height="0.75rem" />
+            </div>
+            <div className="continue-learning-actions">
+              <Skeleton width="7rem" height="2.75rem" />
+            </div>
+          </div>
+        ) : (
+          <div key={index} className="learning-resource-card">
+            <div className="resource-card-top">
+              <Skeleton width="5rem" height="1.5rem" radius="999px" />
+              <Skeleton className="shrink-0" width="2.75rem" height="2.75rem" />
+            </div>
+            <Skeleton width="92%" height="1.25rem" />
+            <Skeleton width="80%" height="0.875rem" />
+            <div className="resource-details">
+              <Skeleton width="4rem" height="1.25rem" radius="999px" />
+              <Skeleton width="5rem" height="1.25rem" radius="999px" />
+            </div>
+            <Skeleton width="5rem" height="0.75rem" />
+            <div className="resource-actions"><Skeleton width="8rem" height="2.75rem" /></div>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -137,7 +190,7 @@ function LearningHub({ userId }) {
           onClear={clearFilters}
           resultCount={filteredResources.length}
         />}
-        {recommendations.isPending ? <LearningPlaceholder kind="resources" label="Loading recommendations" />
+        {recommendations.isPending ? <LearningPlaceholder kind="resources" label="Loading recommendations" showToolbar={!recommendations.data} />
           : !recommendations.data ? null : filteredResources.length ? (
           <div className="learning-resource-grid">
             {filteredResources.map((resource) => (

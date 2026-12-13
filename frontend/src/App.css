@@ -2205,8 +2205,7 @@
   color: var(--color-text-secondary);
 }
 .empty-state,
-.error-state,
-.loading-state {
+.error-state {
   display: grid;
   justify-items: center;
   padding: 2.5rem 1rem;
@@ -2241,34 +2240,6 @@
 .empty-state .button,
 .error-state .button {
   margin-top: 1rem;
-}
-.loading-spinner {
-  width: 2rem;
-  height: 2rem;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-secondary);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-.loading-state p {
-  margin-top: 1rem;
-  color: var(--color-primary);
-  font-size: 0.85rem;
-}
-.skeleton-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(100px, 1fr));
-  gap: 0.7rem;
-  width: 100%;
-  max-width: 700px;
-  margin-top: 2rem;
-}
-.skeleton-grid i {
-  height: 95px;
-  border-radius: 0.7rem;
-  background: linear-gradient(90deg, #eff6ff 25%, #dbeafe 50%, #eff6ff 75%);
-  background-size: 200% 100%;
-  animation: skeleton 1.4s infinite;
 }
 .error-state > svg {
   width: 2rem;
@@ -2305,11 +2276,6 @@
   display: grid;
   gap: 0.6rem;
   min-width: 190px;
-}
-@keyframes skeleton {
-  to {
-    background-position: -200% 0;
-  }
 }
 @media (max-width: 1150px) {
   .stats-grid {
@@ -2491,9 +2457,6 @@
   .new-student-actions {
     grid-template-columns: 1fr;
   }
-  .skeleton-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .footer-bottom {
     flex-direction: column;
   }
@@ -2503,13 +2466,6 @@
 .jobs-page {
   display: grid;
   gap: 1.25rem;
-}
-.jobs-content-skeleton {
-  display: grid;
-  gap: 1rem;
-}
-.jobs-filter-skeleton {
-  min-height: 7rem;
 }
 .jobs-neutral-banner {
   display: flex;
@@ -3747,15 +3703,6 @@
   background: var(--color-background);
   color: var(--color-text-body);
 }
-.skeleton-block {
-  display: block;
-  width: var(--skeleton-width, 100%);
-  height: var(--skeleton-height, 1rem);
-  border-radius: var(--skeleton-radius, 0.45rem);
-  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
-  background-size: 200% 100%;
-  animation: skeleton-shimmer 1.6s ease-in-out infinite;
-}
 .skeleton-screen .skeleton-block,
 .skeleton-screen .skeleton-block::before {
   pointer-events: none;
@@ -3816,7 +3763,7 @@
   gap: 1rem;
 }
 .skeleton-page-heading {
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   margin-bottom: 1.5rem;
 }
@@ -3906,78 +3853,7 @@
   height: 1px;
   opacity: 0;
 }
-.skeleton-onboarding-shell {
-  width: min(100% - 2rem, 980px);
-  margin-inline: auto;
-  padding: 1.5rem 0 2rem;
-}
-.skeleton-onboarding-header,
-.skeleton-onboarding-progress,
-.skeleton-onboarding-card {
-  display: grid;
-  gap: 1rem;
-}
-.skeleton-onboarding-header {
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-}
-.skeleton-onboarding-progress {
-  margin: 2rem 0 1.25rem;
-}
-.skeleton-stepper {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.5rem;
-}
-.skeleton-step {
-  height: 2rem;
-}
-.skeleton-progress-line {
-  height: 0.45rem;
-}
-.skeleton-onboarding-card {
-  padding: 2rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.9rem;
-  background: white;
-}
-.skeleton-form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 1rem;
-  margin-top: 1rem;
-}
-.skeleton-form-field {
-  height: 3rem;
-}
-.skeleton-form-actions {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 1rem;
-}
-.skeleton-form-actions .skeleton-button {
-  width: 8rem;
-}
-@keyframes skeleton-shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .skeleton-block {
-    animation: none;
-  }
-}
-
 /* Assessments & Mock Tests */
-.assessment-content-skeleton {
-  display: grid;
-  gap: 1rem;
-}
 .assessments-page {
   --assessment-space: clamp(1rem, 2.4vw, 1.75rem);
   display: grid;
@@ -4782,21 +4658,6 @@
   .skeleton-stats-row {
     grid-template-columns: 1fr;
   }
-  .skeleton-onboarding-shell {
-    width: min(100% - 1.25rem, 620px);
-  }
-  .skeleton-onboarding-header {
-    grid-template-columns: 1fr auto;
-  }
-  .skeleton-onboarding-header > :nth-child(2) {
-    display: none;
-  }
-  .skeleton-form-grid {
-    grid-template-columns: 1fr;
-  }
-  .skeleton-onboarding-card {
-    padding: 1.15rem;
-  }
 }
 
 /* Resume Analyzer */
@@ -5358,8 +5219,7 @@
 }
 
 /* My Profile */
-.profile-page,
-.profile-content-skeleton {
+.profile-page {
   display: grid;
   gap: 1.25rem;
 }
@@ -5685,17 +5545,6 @@
 .profile-password-form .form-field {
   margin: 0;
 }
-.profile-skeleton-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 1rem;
-}
-.profile-header-skeleton {
-  min-height: 7rem;
-}
-.profile-skeleton-grid .skeleton-card {
-  min-height: 16rem;
-}
 @media (max-width: 900px) {
   .profile-stats-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -5714,8 +5563,7 @@
     max-width: none;
   }
   .profile-form-grid,
-  .profile-security-grid,
-  .profile-skeleton-grid {
+  .profile-security-grid {
     grid-template-columns: 1fr;
   }
   .profile-area-grid {
