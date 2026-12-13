@@ -6,8 +6,9 @@ import {
   FileText,
   UserRound,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth.js'
+import { useProfileOptions, useStudentProfile } from '../hooks/useStudentProfile.js'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import {
   AssessmentsTable,
@@ -16,7 +17,6 @@ import {
   ErrorState,
   LearningResourceCard,
   LoadingSkeleton,
-  NewStudentState,
   PageHeader,
   ProgressBar,
   QuickActionCard,
@@ -28,12 +28,15 @@ import {
 } from '../components/portal/DashboardComponents.jsx'
 import { getPreviewState } from '../mocks/previewStates.js'
 
-function DashboardContent({ state, data, studentName }) {
+function DashboardContent({ state, data, studentName, goal }) {
   if (state === 'loading' || (state === 'existing' && !data))
     return <LoadingSkeleton />
   if (state === 'error')
     return <ErrorState onRetry={() => window.location.reload()} />
-  if (state === 'new') return <NewStudentState studentName={studentName} />
+  if (state === 'new') return <SectionCard title="Your learning workspace">
+    <p>{goal ? `Career goal: ${goal}` : `Welcome, ${studentName}.`}</p>
+    <Link to="/profile" className="button button--secondary button--small">View My Profile</Link>
+  </SectionCard>
   if (state === 'empty')
     return (
       <SectionCard title="Your learning workspace" eyebrow="Empty state">
@@ -248,7 +251,12 @@ function DashboardContent({ state, data, studentName }) {
 
 export default function Dashboard() {
   const { user } = useAuth()
-  const state = getPreviewState()
+  const [params] = useSearchParams()
+  const state = import.meta.env.DEV && params.has('state') ? getPreviewState() : 'new'
+  const profile = useStudentProfile().data?.profile
+  const options = useProfileOptions().data
+  const goal = options?.career_domains.find(({ value }) => value === profile?.career_domain)
+    ?.roles.find(({ value }) => value === profile?.target_job_role)?.label
   const [data, setData] = useState(null)
 
   useEffect(() => {
@@ -286,6 +294,7 @@ export default function Dashboard() {
       <DashboardContent
         state={contentState}
         data={data}
+        goal={goal}
         studentName={identity.name}
       />
     </StudentLayout>

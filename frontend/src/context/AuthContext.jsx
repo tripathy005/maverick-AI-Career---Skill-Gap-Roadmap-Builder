@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import {
   getCurrentUser,
   login as loginRequest,
@@ -104,8 +105,12 @@ export function AuthProvider({ children }) {
     setError(null)
     try {
       await logoutRequest()
+      if (revision === operation.current) toast.success('Signed out.', { id: 'sign-out' })
     } catch (caughtError) {
-      if (revision === operation.current) setError(caughtError)
+      if (revision === operation.current) {
+        setError(caughtError)
+        toast.warning('Server sign-out could not be confirmed.', { id: 'sign-out' })
+      }
       throw caughtError
     } finally {
       if (revision === operation.current) {

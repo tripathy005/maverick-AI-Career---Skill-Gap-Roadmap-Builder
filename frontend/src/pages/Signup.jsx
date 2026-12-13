@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { Link, useNavigate } from 'react-router-dom'
 import AuthLayout from '../components/auth/AuthLayout.jsx'
 import AuthStatusMessage from '../components/auth/AuthStatusMessage.jsx'
@@ -61,8 +62,10 @@ export default function Signup() {
         () => setValues({ name: '', email: '', password: '', confirm: '' }),
       )
       if (signedIn) {
+        toast.success('Account created.', { id: 'registration' })
         navigate('/dashboard', { replace: true })
       } else {
+        toast.warning('Account created. Sign in to continue.', { id: 'registration' })
         navigate('/login', {
           replace: true,
           state: {
@@ -78,6 +81,9 @@ export default function Signup() {
         confirm: getFieldError(error, 'confirm_password'),
       })
       setStatus(getRegistrationErrorMessage(error))
+      if (!error.status || error.status >= 500) {
+        toast.error('Registration could not be confirmed.', { id: 'registration' })
+      }
     } finally {
       submitting.current = false
       setValues((current) => ({ ...current, password: '', confirm: '' }))

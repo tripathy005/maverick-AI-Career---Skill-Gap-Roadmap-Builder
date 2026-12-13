@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
 import ForgotPassword from './pages/ForgotPassword.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import Home from './pages/Home.jsx'
@@ -15,16 +15,8 @@ import ResetPassword from './pages/ResetPassword.jsx'
 import Signup from './pages/Signup.jsx'
 import { BRANDING } from './config/branding.js'
 import ProtectedRoute from './routes/ProtectedRoute.jsx'
-import SessionLoader from './components/loading/SessionLoader.jsx'
-import { useAuth } from './hooks/useAuth.js'
 import './App.css'
-
-function RootRoute() {
-  const { status } = useAuth()
-  if (status === 'authenticated') return <Navigate to="/dashboard" replace />
-  if (status === 'unauthenticated') return <Home />
-  return <SessionLoader />
-}
+import './features/studentProfile/studentProfile.css'
 
 export default function App() {
   useEffect(() => {
@@ -33,63 +25,16 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/" element={<RootRoute />} />
-      <Route
-        path="/dashboard"
-        element={
-          <ProtectedRoute>
-            <Dashboard />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/onboarding"
-        element={
-          <ProtectedRoute>
-            <Onboarding />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/learning"
-        element={
-          <ProtectedRoute>
-            <Learning />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/assessments"
-        element={
-          <ProtectedRoute>
-            <Assessments />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/jobs"
-        element={
-          <ProtectedRoute>
-            <Jobs />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/resume"
-        element={
-          <ProtectedRoute>
-            <ResumeAnalyzer />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/profile"
-        element={
-          <ProtectedRoute>
-            <Profile />
-          </ProtectedRoute>
-        }
-      />
+      <Route element={<ProtectedRoute />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="/learning" element={<Learning />} />
+        <Route path="/assessments" element={<Assessments />} />
+        <Route path="/jobs" element={<Jobs />} />
+        <Route path="/resume" element={<ResumeAnalyzer />} />
+        <Route path="/profile" element={<Profile />} />
+      </Route>
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />

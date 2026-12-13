@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import ConfirmationDialog from '../common/ConfirmationDialog.jsx'
 import {
   formatFileSize,
   MAX_RESUME_BYTES,
@@ -333,46 +334,8 @@ export function ResumeComparison({ analysis }) {
 
 export function DeleteResumeDialog({ onCancel, onConfirm }) {
   return (
-    <div className="resume-dialog-backdrop">
-      <section
-        className="resume-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="delete-resume-title"
-      >
-        <button
-          type="button"
-          className="dialog-close"
-          aria-label="Close delete confirmation"
-          onClick={onCancel}
-        >
-          <X aria-hidden="true" />
-        </button>
-        <h2 id="delete-resume-title">
-          Are you sure you want to delete this resume?
-        </h2>
-        <p>
-          This development action removes only the fictional preview record.
-          Future backend retention rules will determine the effect on associated
-          analysis records.
-        </p>
-        <div className="dialog-actions">
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="button button--primary button--small"
-            onClick={onConfirm}
-          >
-            Delete Preview Record <Trash2 aria-hidden="true" />
-          </button>
-        </div>
-      </section>
-    </div>
+    <ConfirmationDialog title="Remove preview resume?"
+      description="This removes the fictional preview record."
+      confirmLabel="Remove preview resume" destructive onCancel={onCancel} onConfirm={onConfirm} />
   )
 }
