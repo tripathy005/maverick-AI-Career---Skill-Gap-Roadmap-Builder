@@ -12,10 +12,6 @@ async function request(call) {
   }
 }
 
-export function getOnboardingStatus() {
-  return request(() => api.get('/onboarding/profile/'))
-}
-
 export function getCurrentRoadmap() {
   return request(() => api.get('/roadmaps/current/'))
 }

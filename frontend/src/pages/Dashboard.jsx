@@ -10,9 +10,9 @@ import { useAuth } from '../hooks/useAuth.js'
 import {
   useCreateRoadmap,
   useCurrentRoadmap,
-  useOnboardingStatus,
   useSkillGap,
 } from '../hooks/useRoadmap.js'
+import { useProfileOptions, useStudentProfile } from '../hooks/useStudentProfile.js'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import {
   AssessmentChart,
@@ -21,7 +21,6 @@ import {
   EmptyState,
   ErrorState,
   LoadingSkeleton,
-  NewStudentState,
   PageHeader,
   PlaceholderCard,
   ProgressBar,
@@ -334,25 +333,47 @@ function RoadmapDashboard({ roadmap, skillGap, assessments }) {
   )
 }
 
+// Career goal label from the onboarding profile and options (both cached by ProtectedRoute).
+function useCareerGoal(profile) {
+  const options = useProfileOptions(Boolean(profile)).data
+  return options?.career_domains
+    .find(({ value }) => value === profile?.career_domain)
+    ?.roles.find(({ value }) => value === profile?.target_job_role)?.label
+}
+
+function LearningWorkspace({ goal, studentName }) {
+  return (
+    <SectionCard title="Your learning workspace">
+      <p>{goal ? `Career goal: ${goal}` : `Welcome, ${studentName}.`}</p>
+      <Link to="/profile" className="button button--secondary button--small">
+        View My Profile
+      </Link>
+    </SectionCard>
+  )
+}
+
 function DashboardContent({ userId, studentName }) {
-  const onboarding = useOnboardingStatus(userId)
-  const onboarded = onboarding.data?.completed === true
+  const profileQuery = useStudentProfile()
+  const goal = useCareerGoal(profileQuery.data?.profile)
+  const onboarded = profileQuery.data?.completed === true
   const roadmap = useCurrentRoadmap(userId, { enabled: onboarded })
   const skillGap = useSkillGap(userId, { enabled: Boolean(roadmap.data) })
   const assessments = useAssessmentOverview(userId)
   const create = useCreateRoadmap(userId)
 
-  if (onboarding.isPending) return <LoadingSkeleton />
-  if (onboarding.isError) {
-    return <ErrorState onRetry={() => onboarding.refetch()} />
+  if (profileQuery.isPending) return <LoadingSkeleton />
+  if (profileQuery.isError) {
+    return <ErrorState onRetry={() => profileQuery.refetch()} />
   }
-  if (!onboarded) return <NewStudentState studentName={studentName} />
+  // ProtectedRoute normally redirects incomplete onboarding; this is a safe fallback.
+  if (!onboarded) return <LearningWorkspace goal={goal} studentName={studentName} />
   if (roadmap.isPending) return <LoadingSkeleton />
   if (roadmap.isError) return <ErrorState onRetry={() => roadmap.refetch()} />
   if (!roadmap.data) {
     return (
       <CreateRoadmapState
         studentName={studentName}
+        goal={goal}
         pending={create.isPending}
         error={createErrorMessage(create.error)}
         onCreate={() => create.mutate()}

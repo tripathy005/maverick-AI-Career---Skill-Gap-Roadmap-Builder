@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import logo from '../../assets/logo.png'
 import { BRANDING } from '../../config/branding.js'
 
-export default function OnboardingLayout({ children, step, steps, onBack }) {
+export default function OnboardingLayout({ children, step, steps, onBack, onSignOut, busy }) {
   return (
     <main className="onboarding-page">
       <div className="onboarding-shell">
@@ -13,9 +13,11 @@ export default function OnboardingLayout({ children, step, steps, onBack }) {
             <span>{BRANDING.name}</span>
           </Link>
           <p>{BRANDING.slogan}</p>
-          <Link to="/dashboard" className="onboarding-exit">
+          {onSignOut ? <button type="button" className="onboarding-exit" disabled={busy} onClick={onSignOut}>
+            Sign out
+          </button> : <Link to="/dashboard" className="onboarding-exit">
             Back to dashboard
-          </Link>
+          </Link>}
         </header>
         <div className="onboarding-progress">
           <div className="onboarding-progress-top">
@@ -29,6 +31,7 @@ export default function OnboardingLayout({ children, step, steps, onBack }) {
               <div
                 className={`stepper-item ${index === step ? 'is-current' : ''} ${index < step ? 'is-complete' : ''}`}
                 key={label}
+                aria-current={index === step ? 'step' : undefined}
               >
                 <span aria-hidden="true">{index < step ? '✓' : index + 1}</span>
                 <small>{label}</small>
@@ -37,7 +40,7 @@ export default function OnboardingLayout({ children, step, steps, onBack }) {
           </div>
         </div>
         <section className="onboarding-card">{children}</section>
-        <footer className="onboarding-footer">
+        {!onSignOut && <footer className="onboarding-footer">
           <button
             type="button"
             className="onboarding-back-home"
@@ -50,7 +53,7 @@ export default function OnboardingLayout({ children, step, steps, onBack }) {
             Your answers stay in memory until onboarding is connected to the
             backend.
           </span>
-        </footer>
+        </footer>}
       </div>
     </main>
   )

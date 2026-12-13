@@ -1,25 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  createRoadmap,
-  getCurrentRoadmap,
-  getOnboardingStatus,
-  getSkillGap,
-} from '../api/roadmapApi.js'
+import { createRoadmap, getCurrentRoadmap, getSkillGap } from '../api/roadmapApi.js'
 
 // Keys include the signed-in user's id so cached data never crosses accounts.
+// The onboarding profile itself comes from useStudentProfile (hooks/useStudentProfile.js).
 export const roadmapKeys = {
-  onboarding: (userId) => ['onboarding', 'status', userId],
   current: (userId) => ['roadmap', 'current', userId],
   skillGap: (userId) => ['roadmap', 'skill-gap', userId],
-}
-
-export function useOnboardingStatus(userId) {
-  return useQuery({
-    queryKey: roadmapKeys.onboarding(userId),
-    queryFn: getOnboardingStatus,
-    enabled: Boolean(userId),
-    staleTime: 60000,
-  })
 }
 
 // Resolves to null (not an error) when the student has not created a roadmap yet.

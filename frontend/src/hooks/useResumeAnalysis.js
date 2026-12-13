@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
+import { toast } from 'sonner'
 import { analyzeResume } from '../api/resumeApi.js'
 
 function errorMessage(error) {
@@ -26,10 +27,15 @@ export function useResumeAnalysis() {
   const controller = useRef(null)
   const requestId = useRef(0)
 
-  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(() => () => {
+    requestId.current += 1
+    if (controller.current) toast.dismiss('resume-analysis')
+    controller.current?.abort()
+  }, [])
 
   function reset() {
     requestId.current += 1
+    if (controller.current) toast.dismiss('resume-analysis')
     controller.current?.abort()
     controller.current = null
     setLoading(false)
@@ -45,11 +51,22 @@ export function useResumeAnalysis() {
     setLoading(true)
     setError('')
     setResult(null)
+    const id = 'resume-analysis'
+    toast.loading('Analyzing resume…', { id })
     try {
       const response = await analyzeResume(file, currentController.signal)
-      if (requestId.current === currentId) setResult(response)
+      if (requestId.current === currentId) {
+        setResult(response)
+        if (response.warnings.length) toast.warning('Some analysis results are unavailable.', { id })
+        else toast.success('Resume analysis complete.', { id })
+      }
     } catch (caught) {
-      if (requestId.current === currentId) setError(errorMessage(caught))
+      if (requestId.current === currentId) {
+        const message = errorMessage(caught)
+        setError(message)
+        if (message) toast.error(message, { id })
+        else toast.dismiss(id)
+      }
     } finally {
       if (requestId.current === currentId) {
         controller.current = null

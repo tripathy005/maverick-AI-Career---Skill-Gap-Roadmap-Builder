@@ -2,8 +2,10 @@ import axios from 'axios'
 import { getAuthErrorKind, parseRetryAfter } from '../utils/apiErrors.js'
 import {
   clearAccessToken,
+  expireSession,
   getAccessToken,
   getSessionGeneration,
+  isAccessTokenExpired,
   isSessionChanging,
   queueAuthRequest,
   setAccessToken,
@@ -52,7 +54,9 @@ const refreshClient = axios.create({
   responseType: 'json',
 })
 
-let refreshPromise = null
+let pendingRefresh = null
+
+export const getPendingRefresh = () => pendingRefresh?.promise
 
 function isAuthPath(url = '') {
   return [
@@ -61,6 +65,8 @@ function isAuthPath(url = '') {
     '/auth/register/',
     '/auth/token/refresh/',
     '/auth/logout/',
+    '/auth/forgot-password/',
+    '/auth/reset-password/',
   ].some((path) => url.endsWith(path))
 }
 
@@ -98,36 +104,58 @@ export async function getCsrfToken() {
   return response.data.csrfToken
 }
 
-export async function refreshAccessToken() {
-  if (isSessionChanging()) throw new Error('The session is changing.')
-  if (refreshPromise) return refreshPromise
-  const generation = getSessionGeneration()
-  refreshPromise = queueAuthRequest(async () => {
-    const token = await getCsrfToken()
-    const response = await refreshClient.post(
-      '/auth/token/refresh/',
-      {},
-      { headers: { 'X-CSRFToken': token } },
-    )
-    if (!response.data?.access)
-      throw new Error('The session response was invalid.')
-    setAccessToken(response.data.access)
-    return response.data.access
-  })
-    .catch((error) => {
-      if (generation === getSessionGeneration()) clearAccessToken()
-      throw toApiError(error)
-    })
-    .finally(() => {
-      refreshPromise = null
-    })
-  return refreshPromise
+// The caller holds the auth queue while exchanging and rotating the cookie.
+export async function exchangeRefreshCookie() {
+  const token = await getCsrfToken()
+  const response = await refreshClient.post(
+    '/auth/token/refresh/',
+    {},
+    { headers: { 'X-CSRFToken': token } },
+  )
+  if (!response.data?.access)
+    throw new Error('The session response was invalid.')
+  return response.data.access
 }
 
-api.interceptors.request.use((config) => {
+export async function refreshAccessToken() {
+  if (isSessionChanging()) throw new Error('The session is changing.')
+  const generation = getSessionGeneration()
+  if (pendingRefresh?.generation === generation) return pendingRefresh.promise
+  const promise = queueAuthRequest(async () => {
+    const access = await exchangeRefreshCookie()
+    if (generation === getSessionGeneration()) setAccessToken(access)
+    return access
+  })
+    .catch((error) => {
+      const apiError = toApiError(error)
+      if (apiError.status === 401 && generation === getSessionGeneration()) clearAccessToken()
+      throw apiError
+    })
+    .finally(() => {
+      if (pendingRefresh?.promise === promise) pendingRefresh = null
+    })
+  pendingRefresh = { generation, promise }
+  return promise
+}
+
+api.interceptors.request.use(async (config) => {
   const requestUrl = new URL(api.getUri(config), window.location.origin)
   if (requestUrl.origin !== apiOrigin) return config
-  config._sessionGeneration = getSessionGeneration()
+  const generation = getSessionGeneration()
+  if (config._authRetry && config._sessionGeneration !== generation) {
+    throw new Error('The session changed before the request could be retried.')
+  }
+  config._sessionGeneration = generation
+  const previousToken = getAccessToken()
+  if (previousToken && !isAuthPath(config.url) && !isSessionChanging() && isAccessTokenExpired(previousToken)) {
+    try {
+      await refreshAccessToken()
+    } catch (error) {
+      if (error.status === 401 && generation === getSessionGeneration()) expireSession()
+      throw error
+    }
+    if (generation !== getSessionGeneration()) throw new Error('The session changed before the request was sent.')
+  }
   const token = getAccessToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
@@ -140,6 +168,7 @@ api.interceptors.response.use(
     const method = original?.method?.toLowerCase()
     const canRetry =
       original &&
+      original._sessionGeneration !== undefined &&
       !original._authRetry &&
       original._sessionGeneration === getSessionGeneration() &&
       !isSessionChanging() &&
@@ -148,12 +177,17 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && canRetry) {
       original._authRetry = true
       try {
-        await refreshAccessToken()
+        const current = getAccessToken()
+        if (!current || original.headers.get('Authorization') === `Bearer ${current}`) {
+          await refreshAccessToken()
+        }
         if (original._sessionGeneration === getSessionGeneration()) {
           return api(original)
         }
-      } catch {
-        // Reject the original safe request if refresh fails.
+      } catch (refreshError) {
+        if (refreshError.status === 401 && original._sessionGeneration === getSessionGeneration()) {
+          expireSession()
+        }
       }
     }
     return Promise.reject(toApiError(error))

@@ -16,6 +16,7 @@ import Signup from './pages/Signup.jsx'
 import { BRANDING } from './config/branding.js'
 import ProtectedRoute from './routes/ProtectedRoute.jsx'
 import './App.css'
+import './features/studentProfile/studentProfile.css'
 
 export default function App() {
   useEffect(() => {
@@ -24,63 +25,16 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/" element={<Home />} />
-      <Route
-        path="/dashboard"
-        element={
-          <ProtectedRoute>
-            <Dashboard />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/onboarding"
-        element={
-          <ProtectedRoute>
-            <Onboarding />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/learning"
-        element={
-          <ProtectedRoute>
-            <Learning />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/assessments"
-        element={
-          <ProtectedRoute>
-            <Assessments />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/jobs"
-        element={
-          <ProtectedRoute>
-            <Jobs />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/resume"
-        element={
-          <ProtectedRoute>
-            <ResumeAnalyzer />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/profile"
-        element={
-          <ProtectedRoute>
-            <Profile />
-          </ProtectedRoute>
-        }
-      />
+      <Route element={<ProtectedRoute />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="/learning" element={<Learning />} />
+        <Route path="/assessments" element={<Assessments />} />
+        <Route path="/jobs" element={<Jobs />} />
+        <Route path="/resume" element={<ResumeAnalyzer />} />
+        <Route path="/profile" element={<Profile />} />
+      </Route>
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />

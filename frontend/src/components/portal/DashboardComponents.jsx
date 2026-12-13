@@ -476,7 +476,7 @@ export function PlaceholderCard({ title, eyebrow, description }) {
   )
 }
 
-export function CreateRoadmapState({ studentName = 'there', onCreate, pending, error }) {
+export function CreateRoadmapState({ studentName = 'there', goal, onCreate, pending, error }) {
   return (
     <div className="new-student-state">
       <div>
@@ -486,9 +486,10 @@ export function CreateRoadmapState({ studentName = 'there', onCreate, pending, e
         <p className="eyebrow">Onboarding complete</p>
         <h2>Create your career roadmap.</h2>
         <p>
-          Welcome, {studentName}. We will build a step-by-step roadmap for the
-          target role in your profile, with checkpoints, estimated durations and
-          assessments matched to each stage.
+          Welcome, {studentName}. We will build a step-by-step roadmap for{' '}
+          {goal ? <strong>{goal}</strong> : 'the target role in your profile'},
+          with checkpoints, estimated durations and assessments matched to each
+          stage.
         </p>
         {pending && (
           <p role="status" aria-live="polite">

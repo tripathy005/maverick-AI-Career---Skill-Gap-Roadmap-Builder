@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import AuthLayout from '../components/auth/AuthLayout.jsx'
 import AuthStatusMessage from '../components/auth/AuthStatusMessage.jsx'
@@ -35,6 +36,7 @@ export default function Login() {
     setStatus('')
     try {
       await login({ email: values.email.trim(), password: values.password })
+      toast.success('Signed in.', { id: 'sign-in' })
       navigate('/dashboard', { replace: true })
     } catch (error) {
       setErrors({
@@ -42,6 +44,7 @@ export default function Login() {
         password: getFieldError(error, 'password'),
       })
       setStatus(getAuthErrorMessage(error))
+      if (!error.status || error.status >= 500) toast.error('Could not sign in. Try again.', { id: 'sign-in' })
     } finally {
       setValues((current) => ({ ...current, password: '' }))
       setLoading(false)
