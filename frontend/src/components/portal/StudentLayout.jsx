@@ -34,7 +34,7 @@ const navigation = [
     available: true,
   },
   {
-    label: 'Assessments & Mock Tests',
+    label: 'Assessments',
     path: '/assessments',
     icon: 'assessment',
     available: true,

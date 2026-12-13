@@ -100,8 +100,9 @@ function AssessmentPerformance({ assessments }) {
       ) : points.length ? (
         <AssessmentChart
           data={points}
-          description="Your assessment scores"
-          caption="Your most recent completed assessments, oldest to newest."
+          max={10}
+          description="Your assessment scores out of 10"
+          caption="Each point is one completed assessment: correct answers out of 10, oldest to newest (last 10 tests)."
         />
       ) : (
         <EmptyState

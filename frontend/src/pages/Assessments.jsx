@@ -318,7 +318,7 @@ export default function Assessments() {
       .toUpperCase(),
   }
   return (
-    <StudentLayout title="Assessments & Mock Tests" student={identity}>
+    <StudentLayout title="Assessments" student={identity}>
       <div className="assessments-page">
         <AssessmentWorkspace userId={user?.id} />
       </div>

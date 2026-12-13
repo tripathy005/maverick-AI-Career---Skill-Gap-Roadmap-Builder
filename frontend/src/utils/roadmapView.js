@@ -96,14 +96,21 @@ export function completedAssessments(history) {
   return (history || []).filter((item) => item.status === 'completed')
 }
 
-export function toChartPoints(history, limit = 8) {
+// One point per completed assessment, oldest to newest: correct answers out of 10.
+// Several tests on the same day get numbered labels ("Dec 13", "Dec 13 (2)").
+export function toChartPoints(history, limit = 10) {
+  const perDay = {}
   return completedAssessments(history)
     .slice(0, limit)
     .reverse()
-    .map((item) => ({
-      label: shortDate(item.submitted_at),
-      score: Math.round(toNumber(item.score_percentage)),
-    }))
+    .map((item) => {
+      const day = shortDate(item.submitted_at)
+      perDay[day] = (perDay[day] || 0) + 1
+      return {
+        label: perDay[day] > 1 ? `${day} (${perDay[day]})` : day,
+        score: toNumber(item.correct_answers),
+      }
+    })
 }
 
 export function toRecentRows(history, limit = 5) {

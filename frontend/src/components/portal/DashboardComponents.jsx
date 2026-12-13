@@ -117,20 +117,24 @@ export function StatusBadge({ status }) {
   )
 }
 
+// Plots one point per completed assessment: correct answers out of `max`, oldest to newest.
 export function AssessmentChart({
   data,
-  caption = 'Illustrative demo scores. These are not your assessment results.',
-  description = 'Illustrative assessment scores',
+  max = 10,
+  caption = 'Each point is one completed assessment, oldest to newest.',
+  description = 'Your assessment scores',
 }) {
   if (!data.length) return null
 
-  const first = data[0]
   const last = data[data.length - 1]
-  const change = last.score - first.score
+  const previous = data.length > 1 ? data[data.length - 2] : null
+  const change = previous ? last.score - previous.score : 0
+  const step = max / 5
+  const ticks = Array.from({ length: 6 }, (_, index) => max - index * step)
   const points = data.map((item, index) => ({
     ...item,
     x: 4 + (index * 92) / Math.max(data.length - 1, 1),
-    y: 100 - item.score,
+    y: 100 - (Math.min(Math.max(item.score, 0), max) / max) * 100,
   }))
   const line = points.map(({ x, y }) => `${x},${y}`).join(' ')
   const area = `M ${line.replaceAll(' ', ' L ')} L ${points.at(-1).x},100 L ${points[0].x},100 Z`
@@ -138,22 +142,31 @@ export function AssessmentChart({
   return (
     <div className="chart-wrap">
       <div className="chart-summary">
-        <strong className="trend-value">{change > 0 ? '+' : ''}{change} points</strong>
-        <span className="trend-label">{first.label} to {last.label} · {first.score}% to {last.score}%</span>
+        <strong className="trend-value">
+          {last.score}/{max}
+        </strong>
+        <span className="trend-label">
+          {previous
+            ? `${change > 0 ? '▲ +' : change < 0 ? '▼ ' : 'No change · '}${change === 0 ? '' : `${change} from your previous test · `}latest on ${last.label}`
+            : `Your first assessment · ${last.label}`}
+        </span>
       </div>
       <div
         className="assessment-chart"
         role="img"
-        aria-label={`${description}: ${data.map(({ label, score }) => `${label} ${score}%`).join(', ')}`}
+        aria-label={`${description}: ${data.map(({ label, score }) => `${label} ${score} out of ${max}`).join(', ')}`}
       >
         <div className="chart-y-axis" aria-hidden="true">
-          {[100, 75, 50, 25, 0].map((tick) => <span key={tick}>{tick}%</span>)}
+          {ticks.map((tick) => <span key={tick}>{tick}</span>)}
         </div>
         <div className="chart-plot" aria-hidden="true">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-            {[0, 25, 50, 75, 100].map((tick) => (
-              <line key={tick} x1="0" x2="100" y1={tick} y2={tick} className="chart-gridline" vectorEffect="non-scaling-stroke" />
-            ))}
+            {ticks.map((tick) => {
+              const y = 100 - (tick / max) * 100
+              return (
+                <line key={tick} x1="0" x2="100" y1={y} y2={y} className="chart-gridline" vectorEffect="non-scaling-stroke" />
+              )
+            })}
             <path d={area} className="chart-area" />
             <polyline points={line} className="chart-line" vectorEffect="non-scaling-stroke" />
           </svg>
@@ -162,7 +175,7 @@ export function AssessmentChart({
               className={`chart-point ${index === points.length - 1 ? 'chart-point--last' : ''}`}
               key={`${label}-${index}`}
               style={{ left: `${x}%`, top: `${y}%` }}
-              title={`${label}: ${score}%`}
+              title={`${label}: ${score}/${max}`}
             />
           ))}
         </div>

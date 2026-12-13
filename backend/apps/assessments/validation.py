@@ -1,6 +1,6 @@
 """Strict server-side validation of AI-generated assessments. Nothing is saved unless this passes."""
 import re
-from unicodedata import category
+from unicodedata import category, normalize as unicode_normalize
 
 from .constants import (
     ASSESSMENT_TYPE,
@@ -14,7 +14,7 @@ from .constants import (
     QUESTION_TYPES,
     SUPPORTING_SKILLS,
 )
-from .dedup import fingerprint, normalize
+from .dedup import fingerprint
 
 VALID_TYPES = {value for value, _ in QUESTION_TYPES}
 
@@ -41,6 +41,15 @@ def _integer(value, name):
     if not isinstance(value, int) or isinstance(value, bool):
         raise InvalidAssessment(f"{name} must be an integer.")
     return value
+
+
+def option_key(text):
+    """Comparison key for answer options: only Unicode form and whitespace are normalized.
+
+    Punctuation and case are kept because in code they change the answer:
+    `5` vs `'5'`, `[1, 2]` vs `(1, 2)`, `True` vs `true`, `x = 5` vs `x == 5`.
+    """
+    return " ".join(unicode_normalize("NFKC", text).split())
 
 
 def canonical_skill(raw, allowed_skills, supporting_skills=SUPPORTING_SKILLS):
@@ -116,7 +125,7 @@ def validate_assessment(payload, *, requested_difficulty, allowed_skills=None, a
         if not isinstance(options, dict) or set(options) != set(OPTION_KEYS):
             raise InvalidAssessment("Each question needs exactly options A, B, C and D.")
         clean_options = {key: _text(options[key], "option", MAX_OPTION_LENGTH) for key in OPTION_KEYS}
-        if len({normalize(text) for text in clean_options.values()}) != len(OPTION_KEYS):
+        if len({option_key(text) for text in clean_options.values()}) != len(OPTION_KEYS):
             raise InvalidAssessment("Options within a question must be distinct.")
         if item["correct_answer"] not in OPTION_KEYS:
             raise InvalidAssessment("correct_answer must be A, B, C or D.")
