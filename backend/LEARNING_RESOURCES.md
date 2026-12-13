@@ -50,7 +50,18 @@ Learning resources are stored only in PostgreSQL. Nothing from this pipeline is 
    - Each topic must be 1–5 plain words, with no URLs, quotes, colons or search operators, and not just the skill name.
    - Results are cached in `TopicPlan` and shared by every student at the same stage. They are refreshed after `LEARNING_TOPIC_TTL_DAYS`.
    - Failures keep the previous cache. If the AI is unavailable, collection continues with the standard templates.
-3. **Queries.** `personalization.plan_for` places cached topics into the fixed templates, for example `site:youtube.com/watch Python decorators intermediate tutorial` and `site:udemy.com/course Python decorators intermediate course`. The AI never writes queries, so the site allowlists, query budget and query sharing are unchanged. Skills without topics use the original templates.
+3. **Queries.** `personalization.plan_for` builds four category searches per skill, placing the cached AI topic (if any) into fixed templates:
+
+   | Category | Template |
+   | --- | --- |
+   | Playlist | `site:youtube.com/playlist <skill> <topic> <level> playlist` |
+   | One-shot video | `site:youtube.com/watch <skill> <topic, or the role> <level> one shot full course` |
+   | Paid course | `site:udemy.com/course <skill> <topic> <level> course` |
+   | Free course | `site:freecodecamp.org/learn <skill> <level>` |
+
+   The top 3 skills get all four categories in the first round. The fallback round adds a one-shot video and a course for skills 4–7, plus a second-topic video and a free edX course (`site:edx.org/learn … free course`) for the top 5 skills.
+
+   The AI never writes queries, so the site allowlists, query budget and query sharing are unchanged. Normalization tags one-shot and full-course videos with the format `one_shot`. Pricing comes from explicit text, falling back to the platform only when the text has no pricing words: freeCodeCamp is free and Udemy is paid.
 4. **Collection.** The existing Apify collection, publishing and per-student ranking are unchanged. Ranking now uses the demonstrated level when one exists.
 
 Use `--skip-ai-topics` to run without AI calls. Dry runs neither refresh stages nor call the AI. On-demand search requests reuse the stored stages and cached topics.
@@ -126,6 +137,27 @@ if (-not $env:DATABASE_URL) { throw 'Set MAVERICK_TEST_DATABASE_URL to a dedicat
 python manage.py test --noinput --settings=config.settings.development
 ```
 
+## Saved, in-progress and completed resources
+
+Recommendations are rebuilt by the daily refresh. The new list replaces the old one in a single transaction, only after the new collection is ready. A student's own activity is stored separately, in `StudentResource`, and is never touched by the refresh:
+
+- **The row:** one row per (student, resource), with `saved`, `status` (`not_started`, `in_progress` or `completed`), `saved_at`, `started_at`, `completed_at` and `last_opened_at`.
+- **Untouched resources:** a row that is neither saved nor started is deleted, so untouched resources leave no trace.
+- **Kept resources:** `Resource` is referenced with `PROTECT`. A saved or started resource therefore stays available until the student removes it, even after it drops out of the daily recommendations.
+
+| Method | Path | Body | Result |
+| --- | --- | --- | --- |
+| POST | `/api/v1/resources/{id}/activity/` | `{"action": "save"}`, `"unsave"`, `"start"` or `"complete"` | The student's new state, plus the resource `url` to open |
+| GET | `/api/v1/resources/library/` | None | `in_progress` (Continue learning, most recently opened first), `saved` (newest first), and `stats` with `completed`, `completed_this_week`, `in_progress` and `saved` |
+
+- **Start:** `start` is sent when the student clicks Start Learning, Continue or Open. It marks the resource in progress and records the visit. A completed resource stays completed.
+- **Complete:** `complete` marks a resource completed.
+- **Completed this week:** counted from Monday 00:00 in `ASSESSMENT_TIMEZONE`.
+- **Recommendation items:** every recommendation item also returns `saved` and `progress_status` for the caller.
+- **No learning time:** total learning time is not tracked, because the platform cannot see how long a student spends on an external site.
+
+`POST /api/v1/resources/search/` now starts the queued collection at once in a background thread of the web process (`background.py`), and polling the status restarts a request that is still pending. A student with no published resources therefore doesn't wait for the 06:00 refresh.
+
 ## Postman API contract
 
 Set `baseUrl` to your backend URL, for example `http://127.0.0.1:8000`. Sign in using `POST {{baseUrl}}/api/v1/auth/login/` and use the existing authentication flow to obtain an access token. For resource endpoints send `Authorization: Bearer {{accessToken}}` and `Accept: application/json`. For the search POST also send `Content-Type: application/json`.
@@ -138,7 +170,7 @@ Set `baseUrl` to your backend URL, for example `http://127.0.0.1:8000`. Sign in 
 | POST | `/api/v1/resources/search/` | `{}` | 200 with recommendations if covered, or 202 with the caller's collection status |
 | GET | `/api/v1/resources/search/{{requestId}}/` | None | 200 with the caller's collection status |
 
-The three GET lists support `page` (20 results per page), `skill`, `difficulty`, `platform`, `pricing`, and `resource_type`. Values for `resource_type` are `video` (individual), `playlist`, `course`, `certification`, and `project`. Coverage counts describe the overall personalized selection before filters.
+The three GET lists support `page` (20 results per page), `skill`, `difficulty`, `platform`, `pricing`, and `resource_type`. Values for `resource_type` are `video` (individual), `playlist`, `one_shot`, `course`, `certification`, and `project`. Coverage counts describe the overall personalized selection before filters.
 
 Example response before any collection for a completed profile.
 

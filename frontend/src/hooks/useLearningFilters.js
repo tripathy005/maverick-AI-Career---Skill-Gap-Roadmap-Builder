@@ -15,37 +15,23 @@ export function useLearningFilters(resources) {
   const filteredResources = useMemo(() => {
     const query = filters.query.trim().toLowerCase()
     const result = resources.filter((resource) => {
-      const searchable = [
-        resource.title,
-        resource.description,
-        resource.skill,
-        resource.provider,
-      ]
+      const searchable = [resource.title, resource.description, resource.skills.join(' '), resource.provider]
         .join(' ')
         .toLowerCase()
       return (
         (!query || searchable.includes(query)) &&
-        (filters.category === 'All Resources' ||
-          resource.category === filters.category) &&
-        (filters.difficulty === 'All Levels' ||
-          resource.difficulty === filters.difficulty) &&
-        (filters.skill === 'All Skills' || resource.skill === filters.skill) &&
+        (filters.category === 'All Resources' || resource.category === filters.category) &&
+        (filters.difficulty === 'All Levels' || resource.difficulty === filters.difficulty) &&
+        (filters.skill === 'All Skills' || resource.skills.includes(filters.skill)) &&
         (filters.status === 'All' ||
-          (filters.status === 'Saved'
-            ? resource.saved
-            : resource.status === filters.status)) &&
+          (filters.status === 'Saved' ? resource.saved : resource.status === filters.status)) &&
         (filters.cost === 'All' || resource.cost === filters.cost)
       )
     })
-    return result.sort((a, b) =>
-      filters.sort === 'Shortest duration'
-        ? a.durationMinutes - b.durationMinutes
-        : filters.sort === 'Longest duration'
-          ? b.durationMinutes - a.durationMinutes
-          : filters.sort === 'Title A–Z'
-            ? a.title.localeCompare(b.title)
-            : 0,
-    )
+    // "Recommended" keeps the backend's ranking order.
+    return filters.sort === 'Title A–Z'
+      ? [...result].sort((a, b) => a.title.localeCompare(b.title))
+      : result
   }, [filters, resources])
   const activeFilterCount = Object.entries(filters).filter(
     ([key, value]) => key !== 'sort' && value !== defaultLearningFilters[key],
@@ -56,11 +42,5 @@ export function useLearningFilters(resources) {
   function clearFilters() {
     setFilters(defaultLearningFilters)
   }
-  return {
-    filters,
-    filteredResources,
-    activeFilterCount,
-    updateFilter,
-    clearFilters,
-  }
+  return { filters, filteredResources, activeFilterCount, updateFilter, clearFilters }
 }

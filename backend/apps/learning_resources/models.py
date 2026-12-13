@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.db import models
 
 
@@ -157,6 +158,39 @@ class SearchSubscription(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["profile", "request"], name="learning_unique_search_subscription")]
+
+
+class StudentResource(models.Model):
+    """One student's own state for one shared resource: saved and/or started or completed.
+
+    Daily refreshes replace recommendations, but never these rows: a resource the student saved
+    or started stays available to them until they remove it. Resource is PROTECTed, so a
+    referenced resource can never be deleted.
+    """
+
+    class Status(models.TextChoices):
+        NOT_STARTED = "not_started", "Not started"
+        IN_PROGRESS = "in_progress", "In progress"
+        COMPLETED = "completed", "Completed"
+
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="learning_resources")
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT, related_name="student_states")
+    saved = models.BooleanField(default=False)
+    saved_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.NOT_STARTED)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    last_opened_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["student", "resource"], name="learning_unique_student_resource"),
+        ]
+        indexes = [
+            models.Index(fields=["student", "status"], name="learning_student_status"),
+            models.Index(fields=["student", "saved"], name="learning_student_saved"),
+        ]
 
 
 class TopicPlan(models.Model):

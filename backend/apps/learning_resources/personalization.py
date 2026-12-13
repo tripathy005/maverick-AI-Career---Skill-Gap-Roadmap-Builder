@@ -106,6 +106,19 @@ def topic_lookup(role_key, selected):
     return {(row.skill, row.level): list(row.topics) for row in rows if row.topics}
 
 
+CATEGORY_SKILLS = 3  # skills that get all four categories in the first collection round
+
+
+def category_searches(term, subject, level, one_shot_subject=None):
+    """The four Learning Hub categories for one skill: playlist, one-shot video, paid and free course."""
+    return (
+        Search("video", f"site:youtube.com/playlist {subject} {level} playlist"),
+        Search("video", f"site:youtube.com/watch {one_shot_subject or subject} {level} one shot full course"),
+        Search("course", f"site:udemy.com/course {subject} {level} course"),
+        Search("course", f"site:freecodecamp.org/learn {term} {level}"),
+    )
+
+
 def plan_for(profile):
     role = dict(DOMAIN_ROLES.get(profile.career_domain, ())).get(profile.target_job_role)
     if not role:
@@ -119,37 +132,26 @@ def plan_for(profile):
     initial = []
     fallback = []
     for index, (term, level) in enumerate(selected):
-        site = COURSE_SITES[index % len(COURSE_SITES)]
-        next_site = COURSE_SITES[(index + 1) % len(COURSE_SITES)]
+        # AI-planned next topics (validated and cached). The skill term stays in every query
+        # so results still match the skill during ranking.
         planned = topics.get((term, level), [])
-        if planned:
-            # AI-planned next topics (validated and cached). The skill term stays in every query
-            # so results still match the skill during ranking.
-            initial.extend((
-                Search("video", f"site:youtube.com/watch {term} {planned[0]} {level} tutorial"),
-                Search("course", f"site:{site} {term} {planned[0]} {level} course"),
-            ))
-            second = planned[1] if len(planned) > 1 else None
-            fallback.extend((
-                Search("video", f"site:youtube.com/watch {term} {second} {level} tutorial" if second
-                       else f"site:youtube.com/watch {term} {role} {level} tutorial"),
-                Search("course", f"site:{next_site} {term} {second} {level} course" if second
-                       else f"site:{next_site} {term} {level} course"),
-            ))
-            continue
-        initial.extend((
-            Search("video", f"site:youtube.com/watch {term} {role} {level} tutorial"),
-            Search("course", f"site:{site} {term} {level} course"),
-        ))
+        subject = " ".join(filter(None, (term, planned[0] if planned else "")))
+        # Without an AI topic, the role keeps the one-shot video search role-relevant.
+        one_shot_subject = subject if planned else f"{term} {role}"
+        searches = category_searches(term, subject, level, one_shot_subject)
+        if index < CATEGORY_SKILLS:
+            initial.extend(searches)
+        else:
+            fallback.extend((searches[1], searches[2]))  # one-shot video and a course
+        # Second AI topic (or a practice focus) as a supplemental video and free-course search.
+        alternative = planned[1] if len(planned) > 1 else ""
         fallback.extend((
-            Search("video", f"site:youtube.com/watch {term} {level} {pace} {focused} tutorial"),
-            Search("course", f"site:{next_site} {term} {level} {focused} course"),
+            Search("video", " ".join(filter(None, (
+                "site:youtube.com/watch", term, alternative, level, pace, focused, "tutorial")))),
+            Search("course", " ".join(filter(None, ("site:edx.org/learn", term, alternative, level, "free course")))),
         ))
     for term, level in list(skills.items())[5:7]:
-        fallback.extend((
-            Search("video", f"site:youtube.com/watch {term} {level} tutorial"),
-            Search("course", f"site:coursera.org/learn {term} {level} course"),
-        ))
+        fallback.extend(category_searches(term, term, level)[1:3])
     return ProfilePlan(
         role, skills, tuple(initial), tuple(fallback), focused == "project", pace == "quick",
         role_key=profile.target_job_role, selected=tuple(selected),

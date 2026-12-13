@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, Bookmark, Clock3, PlayCircle, RotateCcw } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { BookOpen, Bookmark, CalendarCheck, PlayCircle, RotateCcw } from 'lucide-react'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import {
   ErrorState,
@@ -10,190 +9,132 @@ import {
 } from '../components/portal/DashboardComponents.jsx'
 import {
   ContinueLearning,
-  LearningEmptyState,
   LearningFilters,
   LearningResourceCard,
   LearningStatCard,
+  SavedResources,
 } from '../components/learning/LearningComponents.jsx'
-import { getPreviewState } from '../mocks/previewStates.js'
+import AuthStatusMessage from '../components/auth/AuthStatusMessage.jsx'
 import { useLearningFilters } from '../hooks/useLearningFilters.js'
+import { useLearning } from '../hooks/useLearning.js'
+import { useProfileOptions, useStudentProfile } from '../hooks/useStudentProfile.js'
 import { useAuth } from '../hooks/useAuth.js'
 
-function NeutralLearningState() {
-  const navigate = useNavigate()
+function useTargetRole() {
+  const profile = useStudentProfile().data?.profile
+  const options = useProfileOptions(Boolean(profile)).data
+  return options?.career_domains
+    .find(({ value }) => value === profile?.career_domain)
+    ?.roles.find(({ value }) => value === profile?.target_job_role)?.label
+}
+
+function CoverageNotice({ data, searching, message, onFind }) {
+  if (searching) {
+    return (
+      <div className="demo-banner" role="status" aria-live="polite">
+        <span>Finding resources</span> We are collecting videos and courses for your skills.
+        This can take a couple of minutes.
+      </div>
+    )
+  }
+  if (message) {
+    return <AuthStatusMessage type={message.type === 'error' ? 'error' : 'info'}>{message.text}</AuthStatusMessage>
+  }
+  if (data?.status === 'available' || !data) return null
   return (
-    <>
-      <PageHeader
-        eyebrow="Student workspace"
-        title="Learning Hub"
-        description="Discover learning resources aligned with your career goals and skill development journey."
-      />
-      <div className="learning-neutral-banner">
-        <span>
-          <BookOpen aria-hidden="true" />
-        </span>
-        <div>
-          <h2>Your personalized learning hub is being prepared.</h2>
-          <p>
-            Learning recommendations will appear here when your career profile,
-            assessment results and learning preferences are available. No
-            fictional resources are being shown for this account.
-          </p>
-          <button
-            type="button"
-            className="button button--primary button--small"
-            onClick={() => navigate('/onboarding')}
-          >
-            Review Student Onboarding
+    <div className="demo-banner">
+      <span>More resources coming</span> Your recommendations are refreshed every morning.
+      {data.can_request_search && (
+        <>
+          {' '}
+          <button type="button" className="button button--secondary button--small" onClick={onFind}>
+            Find resources now
           </button>
-        </div>
-      </div>
-      <div className="learning-stats-grid">
-        <LearningStatCard
-          icon={BookOpen}
-          label="Completed resources"
-          value="—"
-          detail="Not available yet"
-        />
-        <LearningStatCard
-          icon={PlayCircle}
-          label="In progress"
-          value="—"
-          detail="Not available yet"
-          tone="orange"
-        />
-        <LearningStatCard
-          icon={Bookmark}
-          label="Saved resources"
-          value="—"
-          detail="Not available yet"
-        />
-        <LearningStatCard
-          icon={Clock3}
-          label="Total learning time"
-          value="—"
-          detail="Not available yet"
-          tone="orange"
-        />
-      </div>
-    </>
+        </>
+      )}
+    </div>
   )
 }
 
-function LearningPreview({ data }) {
-  const [resources, setResources] = useState(data.learningResources)
+function LearningHub({ userId }) {
+  const role = useTargetRole()
   const {
-    filters,
-    filteredResources,
-    activeFilterCount,
-    updateFilter,
-    clearFilters,
-  } = useLearningFilters(resources)
-  const stats = useMemo(() => {
-    const completed = resources.filter(
-      (resource) => resource.status === 'Completed',
-    )
-    const inProgress = resources.filter(
-      (resource) => resource.status === 'In Progress',
-    )
-    const saved = resources.filter((resource) => resource.saved)
-    const minutes = completed
-      .concat(inProgress)
-      .reduce((total, resource) => total + resource.durationMinutes, 0)
-    return {
-      completed: completed.length,
-      inProgress: inProgress.length,
-      saved: saved.length,
-      hours: Math.round((minutes / 60) * 10) / 10,
+    recommendations, library, resources, inProgress, saved, stats, act, findResources, searching, searchMessage,
+  } = useLearning(userId)
+  const [actionError, setActionError] = useState('')
+  const { filters, filteredResources, activeFilterCount, updateFilter, clearFilters } = useLearningFilters(resources)
+
+  async function onAction(resourceId, action) {
+    setActionError('')
+    try {
+      await act(resourceId, action)
+    } catch {
+      setActionError('That change could not be saved. Please try again.')
     }
-  }, [resources])
-  const continueResources = resources.filter(
-    (resource) => resource.status === 'In Progress',
-  )
-  function toggleSaved(id) {
-    setResources((current) =>
-      current.map((resource) =>
-        resource.id === id ? { ...resource, saved: !resource.saved } : resource,
-      ),
+  }
+
+  if (recommendations.isPending || library.isPending) return <LoadingSkeleton />
+  if (recommendations.isError || library.isError) {
+    return (
+      <ErrorState
+        onRetry={() => {
+          recommendations.refetch()
+          library.refetch()
+        }}
+      />
     )
   }
-  function updateProgress(id) {
-    setResources((current) =>
-      current.map((resource) => {
-        if (resource.id !== id) return resource
-        if (resource.status === 'Not Started')
-          return { ...resource, status: 'In Progress', progress: 20 }
-        if (resource.status === 'In Progress')
-          return { ...resource, status: 'Completed', progress: 100 }
-        return resource
-      }),
-    )
-  }
+
   return (
     <>
       <PageHeader
-        eyebrow="Development preview"
+        eyebrow="Learning Hub"
         title="Learn. Practice. Grow."
-        description="Discover learning resources aligned with your career goals and skill development journey."
+        description="Videos, playlists and courses chosen for your target role and skill level."
         action={
           <div className="learning-role-summary">
-            <span>Example target role</span>
-            <strong>{data.learningStudent.role}</strong>
+            <span>Target role</span>
+            <strong>{role || 'Your target role'}</strong>
           </div>
         }
       />
-      <div className="demo-banner">
-        <span>Development preview</span> Resources, progress and bookmarks are
-        fictional records held in memory only. No AI recommendation API has been
-        called.
-      </div>
+      {actionError && <AuthStatusMessage type="error">{actionError}</AuthStatusMessage>}
       <section className="learning-stats-grid">
-        <LearningStatCard
-          icon={BookOpen}
-          label="Completed resources"
-          value={stats.completed}
-          detail="Illustrative records"
-        />
+        <LearningStatCard icon={BookOpen} label="Completed resources" value={stats?.completed ?? 0} detail="All time" />
         <LearningStatCard
           icon={PlayCircle}
           label="In progress"
-          value={stats.inProgress}
-          detail="Development preview"
+          value={stats?.in_progress ?? 0}
+          detail="Started, not completed"
           tone="orange"
         />
+        <LearningStatCard icon={Bookmark} label="Saved resources" value={stats?.saved ?? 0} detail="Kept until you remove them" />
         <LearningStatCard
-          icon={Bookmark}
-          label="Saved resources"
-          value={stats.saved}
-          detail="In-memory only"
-        />
-        <LearningStatCard
-          icon={Clock3}
-          label="Total learning time"
-          value={`${stats.hours} hr`}
-          detail="From sample records"
+          icon={CalendarCheck}
+          label="Completed this week"
+          value={stats?.completed_this_week ?? 0}
+          detail="Since Monday"
           tone="orange"
         />
       </section>
-      <SectionCard
-        title="Continue learning"
-        eyebrow="Pick up where you left off"
-      >
-        <ContinueLearning
-          resources={continueResources}
-          onProgress={updateProgress}
-        />
+      <SectionCard title="Continue learning" eyebrow="Pick up where you left off">
+        <ContinueLearning resources={inProgress} onAction={onAction} />
       </SectionCard>
       <SectionCard
         title="Explore learning resources"
-        eyebrow="Illustrative recommendations"
+        eyebrow="Recommended for your role"
         action={
           <span className="card-note">
-            {filteredResources.length} result
-            {filteredResources.length === 1 ? '' : 's'}
+            {filteredResources.length} result{filteredResources.length === 1 ? '' : 's'}
           </span>
         }
       >
+        <CoverageNotice
+          data={recommendations.data}
+          searching={searching}
+          message={searchMessage}
+          onFind={findResources}
+        />
         <LearningFilters
           filters={filters}
           resources={resources}
@@ -204,33 +145,33 @@ function LearningPreview({ data }) {
         {filteredResources.length ? (
           <div className="learning-resource-grid">
             {filteredResources.map((resource) => (
-              <LearningResourceCard
-                key={resource.id}
-                resource={resource}
-                onToggleSaved={toggleSaved}
-                onProgress={updateProgress}
-              />
+              <LearningResourceCard key={resource.id} resource={resource} onAction={onAction} />
             ))}
           </div>
         ) : (
           <div className="learning-no-results">
             <RotateCcw aria-hidden="true" />
-            <h3>No matching resources</h3>
-            <p>Try a broader search or clear one or more filters.</p>
-            <button
-              type="button"
-              className="button button--secondary button--small"
-              onClick={clearFilters}
-            >
-              Clear filters
-            </button>
+            <h3>{resources.length ? 'No matching resources' : 'No resources yet'}</h3>
+            {resources.length > 0 && (
+              <>
+                <p>Try a broader search or clear one or more filters.</p>
+                <button type="button" className="button button--secondary button--small" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              </>
+            )}
           </div>
         )}
       </SectionCard>
+      <SectionCard
+        title="Saved resources"
+        eyebrow="Your wishlist"
+        action={<span className="card-note">{saved.length} saved</span>}
+      >
+        <SavedResources resources={saved} onAction={onAction} />
+      </SectionCard>
       <p className="learning-footer-note">
-        Learning completion is separate from verified skill mastery. Future
-        backend services will determine authoritative progress and
-        recommendations.
+        Completing a resource is separate from verified skill mastery. Assessments measure your skills.
       </p>
     </>
   )
@@ -238,23 +179,6 @@ function LearningPreview({ data }) {
 
 export default function Learning() {
   const { user } = useAuth()
-  const state = getPreviewState()
-  const [data, setData] = useState(null)
-  useEffect(() => {
-    if (!import.meta.env.DEV || state !== 'existing') return undefined
-    let active = true
-    const demoModulePath = '/src/mocks/' + 'learning.js'
-    import(/* @vite-ignore */ demoModulePath)
-      .then((module) => {
-        if (active) setData(module)
-      })
-      .catch(() => {
-        if (active) setData({ error: true })
-      })
-    return () => {
-      active = false
-    }
-  }, [state])
   const identity = {
     name: user?.full_name || 'Student',
     initials: (user?.full_name || 'Student')
@@ -264,24 +188,11 @@ export default function Learning() {
       .slice(0, 2)
       .toUpperCase(),
   }
-  let content
-  if (state === 'loading' || (state === 'existing' && !data))
-    content = <LoadingSkeleton />
-  else if (state === 'error' || data?.error)
-    content = <ErrorState onRetry={() => window.location.reload()} />
-  else if (state === 'existing') content = <LearningPreview data={data} />
-  else if (state === 'empty')
-    content = (
-      <SectionCard title="Learning Hub" eyebrow="Empty state">
-        <LearningEmptyState
-          onStart={() => window.location.assign('/onboarding')}
-        />
-      </SectionCard>
-    )
-  else content = <NeutralLearningState />
   return (
-    <StudentLayout title="Learning Hub" student={identity} pageState={state}>
-      <div className="learning-page">{content}</div>
+    <StudentLayout title="Learning Hub" student={identity}>
+      <div className="learning-page">
+        <LearningHub userId={user?.id} />
+      </div>
     </StudentLayout>
   )
 }

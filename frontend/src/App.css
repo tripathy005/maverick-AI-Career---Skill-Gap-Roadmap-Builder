@@ -3990,6 +3990,64 @@
   width: 100%;
   margin-top: 1rem;
 }
+/* Learning Hub: real links and per-student status. */
+.resource-actions {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: auto;
+}
+.resource-actions .resource-action {
+  margin-top: 0;
+}
+.resource-actions .resource-action:first-child {
+  margin-top: 1rem;
+}
+a.resource-action,
+.continue-learning-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  text-decoration: none;
+}
+.resource-action svg,
+.continue-learning-actions svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.resource-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.resource-status svg {
+  width: 0.8rem;
+}
+.resource-status--in-progress {
+  color: var(--color-accent);
+}
+.resource-status--completed {
+  color: var(--color-success);
+}
+.continue-learning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  justify-content: flex-end;
+}
+@media (max-width: 720px) {
+  .continue-learning-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+}
+.resource-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
 .resource-disabled-note {
   margin-top: 0.45rem;
   color: var(--color-text-secondary);

@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 from dataclasses import dataclass, field
@@ -10,10 +11,12 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ACTOR_ID = "apify/google-search-scraper"
 BATCH_SIZE = 25
+MINIMUM_RUN_CHARGE = Decimal("0.50")  # Apify's minimum maxTotalChargeUsd for this Actor (Dec 2026)
 PAGE_SIZE = 20
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 TRANSIENT = {429, 500, 502, 503, 504}
 RUN_STATUSES = ("READY", "RUNNING", "TIMING-OUT", "ABORTING")
+logger = logging.getLogger("maverick.learning")
 
 
 class CollectionError(Exception):
@@ -73,6 +76,16 @@ class CollectionConfig:
         )
 
 
+def _apify_error_type(exc):
+    """The `error.type` slug from an Apify error body, or "" (never the message or other content)."""
+    try:
+        body = json.loads(exc.read(4096) or b"{}")
+    except (ValueError, OSError):
+        return ""
+    error_type = body.get("error", {}).get("type") if isinstance(body, dict) and isinstance(body.get("error"), dict) else ""
+    return error_type if isinstance(error_type, str) and re.fullmatch(r"[a-z0-9-]{1,80}", error_type) else ""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -114,7 +127,11 @@ class ApifyGoogleSearch:
             except HTTPError as exc:
                 code = exc.code
                 retry_after = exc.headers.get("Retry-After", "") if exc.headers else ""
+                apify_error = _apify_error_type(exc)
                 exc.close()
+                if apify_error:
+                    # Apify's error type (e.g. max-total-charge-usd-below-minimum) is safe to log.
+                    logger.warning("Apify rejected a request.", extra={"status_code": code, "apify_error": apify_error})
                 if code in {401, 403}:
                     raise CollectionError("provider_auth", "Apify rejected the configured credentials.") from None
                 if code not in TRANSIENT or (payload is not None and code != 429):
@@ -139,7 +156,10 @@ class ApifyGoogleSearch:
             raise CollectionError("timeout", "There is insufficient time to start another Apify batch.")
         response = self.request("acts/apify~google-search-scraper/runs", parameters={
             "timeout": timeout,
-            "maxTotalChargeUsd": str(charge_limit),
+            # Apify rejects runs of this Actor whose ceiling is below its minimum (HTTP 400,
+            # max-total-charge-usd-below-minimum). The ceiling is only an upper bound: actual cost
+            # is one results page per query, at most BATCH_SIZE queries per run.
+            "maxTotalChargeUsd": str(max(Decimal(str(charge_limit)), MINIMUM_RUN_CHARGE)),
             "restartOnError": "false",
         }, payload={
             "queries": "\n".join(queries),

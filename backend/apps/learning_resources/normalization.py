@@ -181,7 +181,9 @@ def normalize_result(raw, kind, collected_at, *, query=None, provider="apify/goo
         return None
     title_text = title.casefold()
     if kind == "video" and content_format != "playlist":
-        if re.search(r"\b(series|part [0-9]+)\b", title_text):
+        if re.search(r"\bone[- ]?shot\b|\bfull course\b|\bcomplete course\b|\bin one video\b", title_text):
+            content_format = "one_shot"
+        elif re.search(r"\b(series|part [0-9]+)\b", title_text):
             content_format = "series"
         elif re.search(r"\b(build|hands-on|demo|project|walkthrough)\b", title_text):
             content_format = "practical"
@@ -207,6 +209,12 @@ def normalize_result(raw, kind, collected_at, *, query=None, provider="apify/goo
     optional = optional_metadata(raw, kind)
     if optional["price"] and optional["currency"] and Decimal(optional["price"]) > 0:
         pricing = "paid"
+    if kind == "course" and pricing == "unknown" and not re.search(
+        r"\b(free|trial|paid|price|subscription|audit)\b", text, re.I,
+    ):
+        # Platform defaults only when the text has no pricing evidence at all: freeCodeCamp is
+        # always free and Udemy courses are paid. Ambiguous text (e.g. "free trial") stays unknown.
+        pricing = {"freecodecamp": "free", "udemy": "paid"}.get(platform, "unknown")
     return Candidate(kind, platform, external_id, url, {
         **optional,
         "original_url": raw["url"],
