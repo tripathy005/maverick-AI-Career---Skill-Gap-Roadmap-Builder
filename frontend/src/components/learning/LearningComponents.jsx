@@ -37,7 +37,7 @@ export function LearningStatCard({
 }
 
 // Opens the real course or video in a new tab and records the visit ("start") at the same time.
-function ResourceLink({ resource, onAction, className, children }) {
+function ResourceLink({ resource, onAction, className, children, pending }) {
   if (!isSafeExternalUrl(resource.url)) {
     return (
       <button type="button" className={className} disabled>
@@ -51,14 +51,18 @@ function ResourceLink({ resource, onAction, className, children }) {
       href={resource.url}
       target="_blank"
       rel="noopener noreferrer"
-      onClick={() => onAction(resource.id, 'start')}
+      aria-disabled={pending || undefined}
+      onClick={(event) => {
+        if (pending) event.preventDefault()
+        else onAction(resource.id, 'start')
+      }}
     >
       {children} <ExternalLink aria-hidden="true" />
     </a>
   )
 }
 
-export function LearningResourceCard({ resource, onAction }) {
+export function LearningResourceCard({ resource, onAction, pending }) {
   const Icon = categoryIcons[resource.category] || FileText
   return (
     <article className="learning-resource-card">
@@ -70,15 +74,19 @@ export function LearningResourceCard({ resource, onAction }) {
           type="button"
           className={`bookmark-button ${resource.saved ? 'is-saved' : ''}`}
           aria-pressed={resource.saved}
+          aria-busy={pending || undefined}
+          aria-disabled={pending || undefined}
           aria-label={
             resource.saved
               ? `Remove ${resource.title} from saved resources`
               : `Save ${resource.title}`
           }
-          title={resource.saved ? 'Remove from saved' : 'Add to saved resources'}
-          onClick={() => onAction(resource.id, resource.saved ? 'unsave' : 'save')}
+          title={pending ? 'Updating resource' : resource.saved ? 'Remove from saved' : 'Add to saved resources'}
+          onClick={() => {
+            if (!pending) onAction(resource.id, resource.saved ? 'unsave' : 'save')
+          }}
         >
-          <Bookmark aria-hidden="true" />
+          {resource.saved ? <Check aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
         </button>
       </div>
       <h3>{resource.title}</h3>
@@ -98,6 +106,7 @@ export function LearningResourceCard({ resource, onAction }) {
         <ResourceLink
           resource={resource}
           onAction={onAction}
+          pending={pending}
           className={`button button--${resource.status === 'Not Started' ? 'primary' : 'secondary'} button--small resource-action`}
         >
           {resource.status === 'Not Started'
@@ -110,6 +119,7 @@ export function LearningResourceCard({ resource, onAction }) {
           <button
             type="button"
             className="button button--secondary button--small resource-action"
+            disabled={pending}
             onClick={() => onAction(resource.id, 'complete')}
           >
             <Check aria-hidden="true" /> Mark complete
@@ -120,7 +130,7 @@ export function LearningResourceCard({ resource, onAction }) {
   )
 }
 
-export function ContinueLearning({ resources, onAction }) {
+export function ContinueLearning({ resources, onAction, pendingIds }) {
   if (!resources.length)
     return (
       <div className="learning-inline-empty">
@@ -138,13 +148,14 @@ export function ContinueLearning({ resources, onAction }) {
           <div>
             <h3>{resource.title}</h3>
             <p>
-              {[resource.provider, resource.skill, resource.status].filter(Boolean).join(' · ')}
+              {[resource.provider, resource.skill, resource.status, resource.saved && 'Saved'].filter(Boolean).join(' · ')}
             </p>
           </div>
           <div className="continue-learning-actions">
             <ResourceLink
               resource={resource}
               onAction={onAction}
+              pending={pendingIds.has(resource.id)}
               className="button button--primary button--small"
             >
               Continue learning
@@ -152,6 +163,7 @@ export function ContinueLearning({ resources, onAction }) {
             <button
               type="button"
               className="button button--secondary button--small"
+              disabled={pendingIds.has(resource.id)}
               onClick={() => onAction(resource.id, 'complete')}
             >
               <Check aria-hidden="true" /> Mark complete
@@ -163,7 +175,7 @@ export function ContinueLearning({ resources, onAction }) {
   )
 }
 
-export function SavedResources({ resources, onAction }) {
+export function SavedResources({ resources, onAction, pendingIds }) {
   if (!resources.length)
     return (
       <div className="learning-inline-empty">
@@ -190,6 +202,7 @@ export function SavedResources({ resources, onAction }) {
             <ResourceLink
               resource={resource}
               onAction={onAction}
+              pending={pendingIds.has(resource.id)}
               className="button button--primary button--small"
             >
               {resource.status === 'Not Started' ? 'Start Learning' : 'Open'}
@@ -197,6 +210,7 @@ export function SavedResources({ resources, onAction }) {
             <button
               type="button"
               className="button button--secondary button--small"
+              disabled={pendingIds.has(resource.id)}
               aria-label={`Remove ${resource.title} from saved resources`}
               onClick={() => onAction(resource.id, 'unsave')}
             >

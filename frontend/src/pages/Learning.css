@@ -334,6 +334,21 @@ body:has(.learning-filter-dialog[open]) {
   block-size: 2.75rem;
 }
 
+.learning-resource-card .bookmark-button[aria-busy='true'] {
+  cursor: progress;
+  border-style: dashed;
+}
+
+.learning-page :is(a, button)[aria-disabled='true'] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .learning-resource-card .bookmark-button {
+    transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+  }
+}
+
 .learning-page :is(.learning-resource-card, .continue-learning-item) h3 {
   margin: 0;
   color: var(--color-primary);

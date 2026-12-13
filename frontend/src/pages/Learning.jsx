@@ -77,7 +77,7 @@ function LearningError({ title, onRetry }) {
 function LearningHub({ userId }) {
   const role = useTargetRole()
   const {
-    recommendations, library, resources, inProgress, saved, stats, act, findResources, searching, searchMessage,
+    recommendations, library, resources, inProgress, saved, stats, act, pendingIds, findResources, searching, searchMessage,
   } = useLearning(userId)
   const [actionError, setActionError] = useState('')
   const { filters, filteredResources, activeFilterCount, updateFilter, applyFilters, clearFilters } = useLearningFilters(resources)
@@ -116,7 +116,7 @@ function LearningHub({ userId }) {
         {library.isPending ? <LearningPlaceholder kind="row" label="Loading learning activity" />
           : library.isError && !library.data
             ? <LearningError title="Your learning activity could not be loaded." onRetry={() => library.refetch()} />
-            : <ContinueLearning resources={inProgress} onAction={onAction} />}
+            : <ContinueLearning resources={inProgress} onAction={onAction} pendingIds={pendingIds} />}
       </SectionCard>
       <SectionCard title="Explore learning resources" className="learning-section learning-explore">
         <CoverageNotice
@@ -141,7 +141,7 @@ function LearningHub({ userId }) {
           : !recommendations.data ? null : filteredResources.length ? (
           <div className="learning-resource-grid">
             {filteredResources.map((resource) => (
-              <LearningResourceCard key={resource.id} resource={resource} onAction={onAction} />
+              <LearningResourceCard key={resource.id} resource={resource} onAction={onAction} pending={pendingIds.has(resource.id)} />
             ))}
           </div>
         ) : (
@@ -168,7 +168,7 @@ function LearningHub({ userId }) {
         {library.isPending ? <LearningPlaceholder kind="row" label="Loading saved resources" />
           : library.isError && !library.data
             ? <p className="learning-footer-note">Retry loading your library in Continue learning.</p>
-            : <SavedResources resources={saved} onAction={onAction} />}
+            : <SavedResources resources={saved} onAction={onAction} pendingIds={pendingIds} />}
       </SectionCard>
       <p className="learning-footer-note">
         Completing a resource is separate from verified skill mastery. Assessments measure your skills.
@@ -191,7 +191,7 @@ export default function Learning() {
   return (
     <StudentLayout title="Learning Hub" student={identity}>
       <div className="learning-page">
-        <LearningHub userId={user?.id} />
+        <LearningHub key={user?.id} userId={user?.id} />
       </div>
     </StudentLayout>
   )
