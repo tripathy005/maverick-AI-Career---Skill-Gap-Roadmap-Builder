@@ -13,7 +13,8 @@ from drf_spectacular.utils import extend_schema
 
 from apps.learning_resources.provider import CollectionError, query_key
 
-from .models import JobSkill, JobSubscription
+from .background import start_collection_in_background
+from .models import JobRequest, JobSkill, JobSubscription
 from .planning import declared_skills, eligible_profiles, requirements_key
 from .provider import Settings
 from .recommendations import available_jobs, coverage_count, job_match, ranked
@@ -126,6 +127,8 @@ class SearchJobs(JobList):
                             status=429 if error.code == "rate_limit" else 409)
         if subscription is None:
             return self.list_response(request, profile, settings)
+        # Run the queued search now, in the background; the client polls SearchStatus.
+        start_collection_in_background()
         return Response({"success": True, **represent(subscription)}, status=202)
 
 
@@ -134,5 +137,9 @@ class SearchStatus(JobsView):
         subscription = JobSubscription.objects.filter(pk=request_id, profile__user=request.user).select_related("request").first()
         if subscription is None:
             raise NotFound()
+        if subscription.request.status == JobRequest.Status.PENDING:
+            # A request queued while scraping was off (or after a restart) is picked up here,
+            # so polling never waits on work that nothing is running.
+            start_collection_in_background()
         return Response({"success": True, **represent(subscription)})
 

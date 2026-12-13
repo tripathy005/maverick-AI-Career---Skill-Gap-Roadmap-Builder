@@ -2,11 +2,23 @@
 
 The `job_opportunities` Django app collects and publishes shared role-based vacancies to PostgreSQL. JWT-authenticated endpoints use the caller's completed onboarding profile to scope reads. Collection and on-demand execution use an independent PostgreSQL lease and queue. A failure in either scraper leaves the other scraper's publication intact.
 
-## Google Jobs Actor status
+## Jobs Actor: `agentx/all-jobs-scraper`
 
-`APIFY_JOBS_ACTOR_ID` is blank until an Actor is selected. The collection command rejects unregistered Actors before making network requests. Dry runs, APIs, and mocked tests work without an Actor or network credentials.
+The registered Actor is the third-party Apify Actor [`agentx/all-jobs-scraper`](https://apify.com/agentx/all-jobs-scraper). Its adapter is [agentx_adapter.py](apps/job_opportunities/agentx_adapter.py). Set `APIFY_JOBS_ACTOR_ID=agentx/all-jobs-scraper`. If the variable is blank, scraping is disabled, and other Actor IDs are rejected before any network request.
 
-For a selected Actor, verify its official ID, input and dataset schemas, location and country support, pagination, pricing, authentication, and data-use restrictions. Implement its adapter in `provider.py` and register it by its verified ID. Use the existing Apify token and bounded HTTPS transport where applicable. Its adapter must enforce the supplied deadline, cumulative charge ceiling, result caps, and retry policy. The internal `collect(searches, settings, deadline=...)` contract returns a list keyed by each requested `Search`. Its fields are application-defined and covered by fixtures, not a Google Jobs dataset schema. See [normalization.py](apps/job_opportunities/normalization.py) for the accepted normalized record keys.
+The input and dataset schemas were verified on 2026-12-13 from the Actor's published build:
+
+- **Input:** one Actor run per search. The run receives `keyword` (role title plus an optional modifier such as "internship"), `country` (a country name, so `JOB_SEARCH_COUNTRY=IN` is sent as "India"), `platforms` (`JOB_PLATFORMS`, default LinkedIn, Indeed and Naukri.com) and `max_results` (rows *per platform*, set to an equal share of `JOB_RESULTS_PER_SEARCH`). It also receives `posted_since` (the last 30 days) and `job_type` (`internship` for internship searches, otherwise `all`). Only India is mapped today. Add other countries to `COUNTRY_NAMES` after checking the Actor's country list.
+- **Cost control:** pricing is pay per event, a start fee per run plus a fee per dataset item, about $0.0035 at the free tier. `JOB_MAX_CHARGE_USD` is split across the runs of a batch. Each run is started with `maxTotalChargeUsd`, and `max_results` is sized to fit the budget and `JOB_MAX_RESULTS_PER_ROLE`. A live test search (India, 3 platforms, $0.05 cap) took 32 seconds and returned 8 jobs, 7 of which passed role relevance.
+- **Output mapping:** the mapping covers title, `company_name`, `platform_url` and `official_url` (application links), the raw and country `location`, description, `job_type`, `work_mode`/`is_remote`, `job_level` and `experience_range`, salary minimum/maximum/currency/period, `posted_date`, `valid_through`, the comma-separated `skills` and the company industry, website and logo. Contact fields (`emails` and `phones`) are never requested or stored.
+
+The internal `collect(searches, settings, deadline=...)` contract returns a list keyed by each requested `Search`. See [normalization.py](apps/job_opportunities/normalization.py) for the accepted record keys.
+
+## On-demand "Search latest jobs"
+
+`POST /api/v1/jobs/search/` queues a `JobRequest` and returns 202. When the Actor is configured, the view starts [background.py](apps/job_opportunities/background.py), which processes the queue at once in a background thread of the web process and returns without blocking the request. Each process runs at most one draining thread. The PostgreSQL lease still prevents overlapping collections. A request interrupted by a server restart is marked failed when its 15-minute lease expires, and the student can retry.
+
+The frontend polls `GET /api/v1/jobs/search/{id}/` every 5 seconds for up to about 6 minutes. It then reloads recommendations and shows whether the search completed, found too few results, or failed. If a search is still running when the page opens, the page resumes polling. There is no scheduled job refresh. Jobs are collected only on demand, though `refresh_job_opportunities` can still be run manually.
 
 ## Storage, ranking, and freshness
 
@@ -22,7 +34,9 @@ For a selected Actor, verify its official ID, input and dataset schemas, locatio
 
 | Variable | Default |
 | --- | --- |
-| `APIFY_JOBS_ACTOR_ID` | Blank pending Actor selection |
+| `APIFY_JOBS_ACTOR_ID` | `agentx/all-jobs-scraper` (blank disables scraping) |
+| `JOB_PLATFORMS` | `LinkedIn,Indeed,Naukri.com` (1 to 5 of the Actor's boards) |
+| `JOB_RESULTS_PER_SEARCH` | 10 jobs in total per search batch across all platforms. Each platform is asked for an equal share (`ceil(10 / 3) = 4`), and the results are trimmed to 10 by taking platforms in turn. A batch of supplemental searches shares the same total (for example 3 + 3 + 2 + 2). |
 | `APIFY_API_TOKEN` | Existing server-only Apify token |
 | `JOB_SEARCH_COUNTRY`, `JOB_SEARCH_LOCATION` | `IN`, `India` |
 | `JOB_MAX_QUERIES` | 100 base and supplemental searches per collection |
@@ -30,7 +44,7 @@ For a selected Actor, verify its official ID, input and dataset schemas, locatio
 | `JOB_MIN_FRESH_RESULTS` | 5 fresh jobs compatible with reported experience |
 | `JOB_FRESHNESS_HOURS` | 24 |
 | `JOB_MAX_CHARGE_USD` | 0.25 per collection, shared by query phases |
-| `JOB_TIMEOUT_SECONDS` | 120 seconds per collection |
+| `JOB_TIMEOUT_SECONDS` | 120 seconds per collection. 300 is recommended for on-demand runs, because the base and supplemental searches run one after the other. |
 | `JOB_SEARCH_USER_LIMIT`, `JOB_SEARCH_GLOBAL_LIMIT` | 3 new subscriptions per user and 20 recent or active jobs globally |
 
 ## PowerShell
@@ -125,7 +139,7 @@ Example 202 and polling body:
 }
 ```
 
-Poll the returned ID until `completed`, `insufficient_results`, or `failed`; `pending` and `running` remain in progress. Refresh recommendations after either successful or insufficient collection. Queued requests stay pending while a verified Actor adapter and queue execution are unavailable.
+Poll the returned ID until `completed`, `insufficient_results`, or `failed`; `pending` and `running` remain in progress. Refresh recommendations after either successful or insufficient collection. If `APIFY_JOBS_ACTOR_ID` is blank, queued requests stay pending, because no scraper runs.
 
 | HTTP status | Meaning |
 | --- | --- |

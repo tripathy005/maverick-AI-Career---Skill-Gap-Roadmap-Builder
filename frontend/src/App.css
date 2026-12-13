@@ -2881,6 +2881,37 @@
   color: var(--color-text-secondary);
   font-size: 0.72rem;
 }
+/* Real company logos from the job scraper. */
+.job-placeholder-logo {
+  overflow: hidden;
+}
+.job-logo-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: white;
+}
+/* Card: short summary only (2 lines). Details: full description with its paragraphs and bullets. */
+.job-card .job-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.job-dialog > p.job-full-description {
+  white-space: pre-line;
+}
+.job-source-note a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--color-secondary);
+  font-weight: 700;
+}
+.job-source-note svg {
+  width: 0.85rem;
+}
 .job-dialog .dialog-actions {
   margin-top: 1rem;
 }

@@ -25,6 +25,22 @@ def text(value, limit):
     return CONTACT.sub("[contact removed]", plain_text(value, limit))[:limit]
 
 
+def multiline_text(value, limit):
+    """Like text(), but keeps line breaks (one blank line at most) so descriptions stay readable."""
+    if not isinstance(value, str):
+        return ""
+    lines, blank = [], False
+    for raw in value[:8000].splitlines():
+        line = text(raw, limit)
+        if line:
+            lines.append(line)
+            blank = False
+        elif lines and not blank:
+            lines.append("")
+            blank = True
+    return "\n".join(lines).strip()[:limit]
+
+
 def public_url(value):
     if not isinstance(value, str) or len(value) > 1500 or any(
         not char.isprintable() or char.isspace() or char in '\\<>"' for char in value
@@ -173,9 +189,10 @@ def normalized(record):
         "last_verified_at": timestamp(record.get("last_verified_at")),
     }
     details = {key: text(record.get(key), limit) or None for key, limit in {
-        "description": 4000, "city": 100, "state": 100, "country": 100, "industry": 100,
+        "city": 100, "state": 100, "country": 100, "industry": 100,
         "salary_text": 240, "relative_posted": 100, "source_name": 100, "external_id": 200,
     }.items()}
+    details["description"] = multiline_text(record.get("description"), 4000) or None
     details.update({
         "source_url": original or None, "canonical_url": canonical_url(original) or next(iter(links), None),
         "company_website": public_url(record.get("company_website")) or None,
