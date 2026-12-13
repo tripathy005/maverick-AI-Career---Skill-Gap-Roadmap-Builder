@@ -11,20 +11,20 @@ async function request(call) {
 }
 
 // All recommended videos and courses for the student's role (the API pages them 20 at a time).
-export async function getRecommendations() {
-  const first = await request(() => api.get('/resources/recommendations/'))
+export async function getRecommendations(signal) {
+  const first = await request(() => api.get('/resources/recommendations/', { signal }))
   const results = [...(first.results || [])]
   let next = first.next
   for (let page = 2; next && page <= MAX_RECOMMENDATION_PAGES; page += 1) {
-    const data = await request(() => api.get('/resources/recommendations/', { params: { page } }))
+    const data = await request(() => api.get('/resources/recommendations/', { params: { page }, signal }))
     results.push(...(data.results || []))
     next = data.next
   }
   return { ...first, results }
 }
 
-export function getLibrary() {
-  return request(() => api.get('/resources/library/'))
+export function getLibrary(signal) {
+  return request(() => api.get('/resources/library/', { signal }))
 }
 
 // action: "save" | "unsave" | "start" | "complete"

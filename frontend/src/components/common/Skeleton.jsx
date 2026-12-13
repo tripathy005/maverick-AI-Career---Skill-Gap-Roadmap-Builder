@@ -12,7 +12,11 @@ export function Skeleton({
   }
   return (
     <Component
-      className={`skeleton-block ${className}`.trim()}
+      className={`skeleton-block block min-w-0 max-w-full
+        w-[var(--skeleton-width,100%)] h-[var(--skeleton-height,1rem)]
+        rounded-[var(--skeleton-radius,0.45rem)] [background-size:200%_100%]!
+        [background-image:var(--skeleton-image,var(--background-image-skeleton))]!
+        motion-safe:animate-skeleton-shimmer ${className}`.trim()}
       style={style}
       aria-hidden="true"
     />

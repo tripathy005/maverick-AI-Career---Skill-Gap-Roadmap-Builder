@@ -1,47 +1,44 @@
-import {
-  Skeleton,
-  SkeletonButton,
-  SkeletonHeading,
-  SkeletonText,
-} from '../common/Skeleton.jsx'
+import { sections } from '../../features/studentProfile/fields.js'
+import { Skeleton } from '../common/Skeleton.jsx'
 
 export default function OnboardingSkeleton() {
   return (
-    <main
-      className="skeleton-screen skeleton-screen--onboarding"
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-    >
+    <main className="onboarding-page skeleton-screen--onboarding" role="status" aria-busy="true">
       <span className="sr-only">Loading student onboarding.</span>
-      <div className="skeleton-onboarding-shell" aria-hidden="true">
-        <header className="skeleton-onboarding-header">
-          <Skeleton className="skeleton-logo" />
-          <SkeletonText />
-          <SkeletonText />
+      <div className="onboarding-shell" aria-hidden="true">
+        <header className="onboarding-header">
+          <Skeleton width="8rem" height="2.65rem" />
+          <p className="grow"><Skeleton className="mx-auto" width="12rem" height="0.75rem" /></p>
+          <Skeleton width="4rem" height="0.875rem" />
         </header>
-        <div className="skeleton-onboarding-progress">
-          <SkeletonText />
-          <div className="skeleton-stepper">
-            {Array.from({ length: 4 }, (_, index) => (
-              <Skeleton key={index} className="skeleton-step" />
+        <div className="onboarding-progress">
+          <div className="onboarding-progress-top gap-2">
+            <Skeleton width="5rem" height="0.875rem" />
+            <Skeleton width="6rem" height="0.875rem" />
+          </div>
+          <div className="stepper">
+            {[...sections.map(({ title }) => title), 'Review'].map((title) => (
+              <div key={title} className="stepper-item min-w-0">
+                <Skeleton />
+                <small className="relative z-1 min-w-0 grow"><Skeleton width="5rem" height="0.75rem" /></small>
+              </div>
             ))}
           </div>
-          <Skeleton className="skeleton-progress-line" />
         </div>
-        <section className="skeleton-onboarding-card">
-          <SkeletonHeading />
-          <SkeletonText />
-          <div className="skeleton-form-grid">
-            {Array.from({ length: 4 }, (_, index) => (
-              <Skeleton key={index} className="skeleton-form-field" />
+        <div className="onboarding-card student-form">
+          <Skeleton width="10rem" height="1.75rem" />
+          <div className="student-fields">
+            {sections[0].fields.map(({ name }) => (
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" key={name}>
+                <Skeleton width="8rem" height="0.75rem" />
+                <Skeleton height="2.75rem" />
+              </div>
             ))}
           </div>
-          <div className="skeleton-form-actions">
-            <SkeletonButton />
-            <SkeletonButton />
+          <div className="student-actions">
+            <Skeleton width="7rem" height="2.75rem" />
           </div>
-        </section>
+        </div>
       </div>
     </main>
   )

@@ -9,7 +9,7 @@ export const assessmentKeys = {
 export function useAssessmentOverview(userId) {
   return useQuery({
     queryKey: assessmentKeys.overview(userId),
-    queryFn: getAssessmentOverview,
+    queryFn: ({ signal }) => getAssessmentOverview(signal),
     enabled: Boolean(userId),
   })
 }
@@ -18,8 +18,8 @@ export function useAssessmentOverview(userId) {
 // including the dashboard's roadmap progress and skill gaps.
 export function useRefreshAssessmentData(userId) {
   const queryClient = useQueryClient()
-  return () => {
-    queryClient.invalidateQueries({ queryKey: assessmentKeys.overview(userId) })
+  return ({ includeOverview = true } = {}) => {
+    if (includeOverview) queryClient.invalidateQueries({ queryKey: assessmentKeys.overview(userId) })
     queryClient.invalidateQueries({ queryKey: roadmapKeys.current(userId) })
     queryClient.invalidateQueries({ queryKey: roadmapKeys.skillGap(userId) })
   }

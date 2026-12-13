@@ -14,13 +14,19 @@ import {
 } from '../hooks/useRoadmap.js'
 import { useProfileOptions, useStudentProfile } from '../hooks/useStudentProfile.js'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
+import DashboardSkeleton, {
+  DashboardActivitySkeleton,
+  DashboardChartSkeleton,
+  DashboardReadinessSkeleton,
+  DashboardSkillsSkeleton,
+  DashboardStatSkeleton,
+} from '../components/loading/DashboardSkeleton.jsx'
 import {
   AssessmentChart,
   AssessmentsTable,
   CreateRoadmapState,
   EmptyState,
   ErrorState,
-  LoadingSkeleton,
   PageHeader,
   PlaceholderCard,
   ProgressBar,
@@ -58,7 +64,7 @@ function createErrorMessage(error) {
 function SkillGapSection({ skillGap }) {
   let content
   if (skillGap.isPending) {
-    content = <LoadingSkeleton />
+    content = <DashboardSkillsSkeleton />
   } else if (skillGap.isError) {
     content = (
       <ErrorState
@@ -96,7 +102,7 @@ function AssessmentPerformance({ assessments }) {
   return (
     <SectionCard title="Assessment performance" eyebrow="Score trend">
       {assessments.isPending ? (
-        <LoadingSkeleton />
+        <DashboardChartSkeleton />
       ) : points.length ? (
         <AssessmentChart
           data={points}
@@ -174,6 +180,7 @@ function RoadmapDashboard({ roadmap, skillGap, assessments }) {
   const stats = [
     {
       label: 'Latest assessment',
+      pending: assessments.isPending,
       value: latest ? `${formatPercent(latest.score_percentage)}%` : '—',
       detail: latest
         ? `Level ${latest.difficulty_level} · ${latest.checkpoint?.title || 'assessment'}`
@@ -190,6 +197,7 @@ function RoadmapDashboard({ roadmap, skillGap, assessments }) {
     },
     {
       label: 'Skills demonstrated',
+      pending: skillGap.isPending,
       value: skillGap.data ? `${skills.onTarget} / ${skills.total}` : '—',
       detail: skillGap.data
         ? `${skills.assessed} of ${skills.total} assessed`
@@ -256,12 +264,20 @@ function RoadmapDashboard({ roadmap, skillGap, assessments }) {
       </section>
       <section className="stats-grid" aria-label="Dashboard overview statistics">
         {stats.map((stat) => (
-          <StatCard key={stat.label} stat={stat} />
+          stat.pending
+            ? <DashboardStatSkeleton key={stat.label} />
+            : <StatCard key={stat.label} stat={stat} />
         ))}
       </section>
       <div className="dashboard-two-column">
         <AssessmentPerformance assessments={assessments} />
-        <CareerReadiness assessments={assessments} skills={skills} summary={summary} />
+        {assessments.isPending || skillGap.isPending ? (
+          <SectionCard title="Career readiness overview" eyebrow="Career growth score">
+            <DashboardReadinessSkeleton />
+          </SectionCard>
+        ) : (
+          <CareerReadiness assessments={assessments} skills={skills} summary={summary} />
+        )}
       </div>
       <SkillGapSection skillGap={skillGap} />
       <SectionCard
@@ -284,7 +300,9 @@ function RoadmapDashboard({ roadmap, skillGap, assessments }) {
         />
       </div>
       <SectionCard title="Recent assessments & assignments" eyebrow="Activity">
-        {recent.length ? (
+        {assessments.isPending ? (
+          <DashboardActivitySkeleton />
+        ) : recent.length ? (
           <AssessmentsTable assessments={recent} />
         ) : (
           <EmptyState
@@ -362,13 +380,13 @@ function DashboardContent({ userId, studentName }) {
   const assessments = useAssessmentOverview(userId)
   const create = useCreateRoadmap(userId)
 
-  if (profileQuery.isPending) return <LoadingSkeleton />
+  if (profileQuery.isPending) return <DashboardSkeleton />
   if (profileQuery.isError) {
     return <ErrorState onRetry={() => profileQuery.refetch()} />
   }
   // ProtectedRoute normally redirects incomplete onboarding; this is a safe fallback.
   if (!onboarded) return <LearningWorkspace goal={goal} studentName={studentName} />
-  if (roadmap.isPending) return <LoadingSkeleton />
+  if (roadmap.isPending) return <DashboardSkeleton />
   if (roadmap.isError) return <ErrorState onRetry={() => roadmap.refetch()} />
   if (!roadmap.data) {
     return (

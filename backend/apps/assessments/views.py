@@ -1,4 +1,6 @@
 from decimal import Decimal
+from time import monotonic
+from uuid import uuid4
 
 from django.db.models import Avg, Count, Max, Sum
 from django.utils import timezone
@@ -110,6 +112,25 @@ class AssessmentView(APIView):
 @extend_schema(tags=["Assessments"])
 class GenerateView(AssessmentView):
     throttle_classes = [UserRateThrottle, GenerateThrottle]
+
+    def dispatch(self, request, *args, **kwargs):
+        started = monotonic()
+        correlation_id = uuid4().hex
+        token = generation.request_id.set(correlation_id)
+        try:
+            response = super().dispatch(request, *args, **kwargs)
+            response.setdefault("X-Request-ID", correlation_id)
+            return response
+        finally:
+            generation.log_timing("api", started)
+            generation.request_id.reset(token)
+
+    def perform_authentication(self, request):
+        started = monotonic()
+        try:
+            super().perform_authentication(request)
+        finally:
+            generation.log_timing("authentication", started)
 
     def post(self, request):
         serializer = GenerateSerializer(data=request.data)

@@ -118,7 +118,7 @@ def validate_assessment(payload, *, requested_difficulty, allowed_skills=None, a
         numbers.add(number)
         if _integer(item["difficulty_level"], "question difficulty") != requested_difficulty:
             raise InvalidAssessment("Question difficulty does not match the requested level.")
-        if item["question_type"] not in VALID_TYPES:
+        if not isinstance(item["question_type"], str) or item["question_type"] not in VALID_TYPES:
             raise InvalidAssessment("Unknown question_type.")
 
         options = item["options"]

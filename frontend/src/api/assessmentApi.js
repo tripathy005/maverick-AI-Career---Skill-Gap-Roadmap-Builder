@@ -12,18 +12,18 @@ async function request(call) {
   }
 }
 
-export function getAssessmentOverview() {
-  return request(() => api.get('/assessments/overview/'))
+export function getAssessmentOverview(signal) {
+  return request(() => api.get('/assessments/overview/', { signal }))
 }
 
-export function generateAssessment() {
+export function generateAssessment(signal) {
   return request(() =>
-    api.post('/assessments/generate/', {}, { timeout: GENERATE_TIMEOUT_MS }),
+    api.post('/assessments/generate/', {}, { timeout: GENERATE_TIMEOUT_MS, signal }),
   )
 }
 
-export function getAssessment(assessmentId) {
-  return request(() => api.get(`/assessments/${assessmentId}/`))
+export function getAssessment(assessmentId, signal) {
+  return request(() => api.get(`/assessments/${assessmentId}/`, { signal }))
 }
 
 export function answerQuestion(assessmentId, questionId, selectedAnswer) {

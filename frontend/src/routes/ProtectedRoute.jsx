@@ -3,7 +3,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import OnboardingSkeleton from '../components/loading/OnboardingSkeleton.jsx'
 import ProfileSkeleton from '../components/loading/ProfileSkeleton.jsx'
 import SessionLoader from '../components/loading/SessionLoader.jsx'
-import { LoadingSkeleton } from '../components/portal/DashboardComponents.jsx'
+import PortalSkeleton from '../components/loading/PortalSkeleton.jsx'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import ProfileRequestState from '../features/studentProfile/ProfileRequestState.jsx'
 import { useAuth } from '../hooks/useAuth.js'
@@ -48,7 +48,7 @@ export default function ProtectedRoute({ starting, onReady }) {
   return (
     <>
       {starting && (pending || redirect || signIn) && <SessionLoader />}
-      {!starting && pending && <LoadingSkeleton />}
+      {!starting && pending && <PortalSkeleton />}
       {signIn && <Navigate to="/login" replace />}
       {redirect && <Navigate to={destination} replace />}
       {ready && <Outlet />}

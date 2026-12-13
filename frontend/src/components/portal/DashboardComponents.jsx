@@ -440,21 +440,6 @@ export function EmptyState({ title, description, action }) {
   )
 }
 
-export function LoadingSkeleton() {
-  return (
-    <div className="loading-state" role="status" aria-live="polite">
-      <span className="loading-spinner" aria-hidden="true" />
-      <p>Loading your student workspace…</p>
-      <div className="skeleton-grid">
-        <i />
-        <i />
-        <i />
-        <i />
-      </div>
-    </div>
-  )
-}
-
 export function ErrorState({ onRetry, message }) {
   return (
     <div className="error-state" role="alert">
