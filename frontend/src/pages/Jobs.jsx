@@ -7,10 +7,11 @@ import { JobCard, JobDetails, JobFilters, JobsEmpty, JobStatCard } from '../comp
 import { useJobFilters } from '../hooks/useJobFilters.js'
 import { useJobs } from '../hooks/useJobs.js'
 import { useAuth } from '../hooks/useAuth.js'
+import AuthStatusMessage from '../components/auth/AuthStatusMessage.jsx'
 
 export default function Jobs() {
   const { user } = useAuth()
-  const { jobs, data, loading, searching, error, search, reload } = useJobs()
+  const { jobs, data, loading, searching, error, message, search, reload } = useJobs()
   const [records, setRecords] = useState(null)
   const [selected, setSelected] = useState(null)
   const displayRecords = records || jobs
@@ -18,7 +19,7 @@ export default function Jobs() {
   const stats = useMemo(() => ({
     available: displayRecords.length,
     fullTime: displayRecords.filter((job) => job.type === 'Full-time').length,
-    internships: displayRecords.filter((job) => job.type === 'internship').length,
+    internships: displayRecords.filter((job) => job.type === 'Internship').length,
     saved: displayRecords.filter((job) => job.saved).length,
   }), [displayRecords])
   function toggleSaved(id) { setRecords(displayRecords.map((job) => job.id === id ? { ...job, saved: !job.saved } : job)) }
@@ -30,7 +31,8 @@ export default function Jobs() {
     <StudentLayout title="Jobs & Internships" student={identity}>
       <div className="jobs-page">
         <PageHeader eyebrow="Student workspace" title="Jobs & Internships" description={`Live opportunities matched to ${role}.`} action={<button type="button" className="button button--primary" onClick={search} disabled={searching}>{searching ? 'Searching platforms…' : 'Search latest jobs'}</button>} />
-        {searching && <div className="demo-banner"><span>Live search in progress</span> We are collecting the latest opportunities for your role. This can take up to a couple of minutes.</div>}
+        {searching && <div className="demo-banner" role="status" aria-live="polite"><span>Live search in progress</span> We are collecting the latest opportunities for your role. This can take up to a couple of minutes.</div>}
+        {!searching && message && <AuthStatusMessage type={message.type === 'error' ? 'error' : message.type === 'success' ? 'success' : 'info'}>{message.text}</AuthStatusMessage>}
         <section className="job-stats-grid">
           <JobStatCard icon={BriefcaseBusiness} label="Available opportunities" value={stats.available} detail={data?.fresh_job_count ? `${data.fresh_job_count} fresh matches` : 'Role matches'} />
           <JobStatCard icon={CheckCircle2} label="Full-time jobs" value={stats.fullTime} detail="From your role" tone="orange" />
@@ -41,7 +43,7 @@ export default function Jobs() {
           {displayRecords.length ? <>
             <JobFilters filters={filters} category={category} count={filteredJobs.length} activeFilterCount={activeFilterCount} onUpdate={updateFilter} onCategory={setCategory} onClear={clearFilters} />
             {filteredJobs.length ? <div className="job-card-grid">{filteredJobs.map((job) => <JobCard key={job.id} job={job} onSave={toggleSaved} onDetails={setSelected} />)}</div> : <JobsEmpty onClear={clearFilters} />}
-          </> : <JobsEmpty onClear={search} />}
+          </> : <JobsEmpty noJobs />}
         </SectionCard>
         {selected && <JobDetails job={selected} onClose={() => setSelected(null)} onSave={toggleSaved} />}
       </div>

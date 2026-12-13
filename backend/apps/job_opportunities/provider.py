@@ -53,7 +53,13 @@ class JobProvider(Protocol):
 
 
 # Register adapters here after verifying the selected Actor's official contract and pricing.
-APIFY_ADAPTERS = {}
+def _adapters():
+    from .agentx_adapter import ACTOR_ID as AGENTX_ACTOR_ID, AllJobsScraper
+
+    return {AGENTX_ACTOR_ID: AllJobsScraper}
+
+
+APIFY_ADAPTERS = _adapters()
 
 
 def configured_provider():

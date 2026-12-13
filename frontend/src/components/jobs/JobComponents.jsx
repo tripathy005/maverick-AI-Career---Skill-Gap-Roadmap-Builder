@@ -1,8 +1,8 @@
+import { useState } from 'react'
 import {
   Bookmark,
   BriefcaseBusiness,
   Check,
-  Clock3,
   ExternalLink,
   Filter,
   MapPin,
@@ -182,14 +182,34 @@ function Select({ label, value, onChange, options }) {
   )
 }
 
+// Company logo from the scraper, falling back to the company's initial if it is missing or fails to load.
+function CompanyLogo({ job }) {
+  const [failed, setFailed] = useState(false)
+  const logo = getSafeApplicationUrl(job.logo)
+  return (
+    <span className="job-placeholder-logo" aria-hidden="true">
+      {logo && !failed ? (
+        <img
+          className="job-logo-image"
+          src={logo}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        job.company.slice(0, 1)
+      )}
+    </span>
+  )
+}
+
 export function JobCard({ job, onSave, onDetails }) {
   const safeUrl = getSafeApplicationUrl(job.applicationUrl)
   return (
     <article className="job-card">
       <div className="job-card-top">
-        <span className="job-placeholder-logo" aria-hidden="true">
-          {job.company.slice(0, 1)}
-        </span>
+        <CompanyLogo job={job} />
         <div className="job-card-heading">
           <h3>{job.title}</h3>
           <p>{job.company}</p>
@@ -209,31 +229,16 @@ export function JobCard({ job, onSave, onDetails }) {
         </button>
       </div>
       <div className="job-meta">
-        <span>
-          <BriefcaseBusiness aria-hidden="true" /> {job.type}
-        </span>
-        <span>
-          <MapPin aria-hidden="true" /> {job.location} · {job.arrangement}
-        </span>
-        <span>{job.experience}</span>
-      </div>
-      <div className="job-skills">
-        {job.skills.map((skill) => (
-          <span key={skill}>{skill}</span>
-        ))}
-      </div>
-      <p className="job-description">{job.description}</p>
-      <div className="job-card-footer">
-        <div>
-          <strong>{job.salary || 'Compensation unavailable'}</strong>
-          <small>
-            <Clock3 aria-hidden="true" /> {job.posted}
-          </small>
-        </div>
-        {job.match !== null && (
-          <span className="job-match">{job.match}% illustrative match</span>
+        {job.type && (
+          <span>
+            <BriefcaseBusiness aria-hidden="true" /> {job.type}
+          </span>
         )}
+        <span>
+          <MapPin aria-hidden="true" /> {job.location}
+        </span>
       </div>
+      <p className="job-description">{job.summary}</p>
       <div className="job-card-actions">
         <button
           type="button"
@@ -256,7 +261,7 @@ export function JobCard({ job, onSave, onDetails }) {
             type="button"
             className="button button--primary button--small"
             disabled
-            title="Application link unavailable in development preview"
+            title="Application link unavailable"
           >
             Apply unavailable
           </button>
@@ -285,12 +290,11 @@ export function JobDetails({ job, onClose, onSave }) {
           <X aria-hidden="true" />
         </button>
         <div className="job-dialog-heading">
-          <span className="job-placeholder-logo" aria-hidden="true">
-            {job.company.slice(0, 1)}
-          </span>
+          <CompanyLogo job={job} />
           <div>
             <p className="eyebrow">
-              Development preview · fictional opportunity
+              {job.source ? `From ${job.source}` : 'Job opportunity'} · Posted{' '}
+              {job.posted}
             </p>
             <h2 id="job-details-title">{job.title}</h2>
             <p>
@@ -299,30 +303,45 @@ export function JobDetails({ job, onClose, onSave }) {
           </div>
         </div>
         <div className="job-detail-meta">
-          <span>{job.type}</span>
-          <span>{job.arrangement}</span>
-          <span>{job.experience}</span>
-          <span>{job.salary || 'Compensation unavailable'}</span>
-        </div>
-        <p>{job.description}</p>
-        <DetailList title="Responsibilities" items={job.responsibilities} />
-        <DetailList
-          title="Required qualifications"
-          items={job.qualifications}
-        />
-        <div>
-          <h3>Technical skills</h3>
-          <div className="job-skills">
-            {job.skills.map((skill) => (
-              <span key={skill}>{skill}</span>
+          {[job.type, job.arrangement, job.experience, job.salary]
+            .filter(Boolean)
+            .map((item) => (
+              <span key={item}>{item}</span>
             ))}
-          </div>
         </div>
+        <p className="job-full-description">{job.description}</p>
+        {job.responsibilities.length > 0 && (
+          <DetailList title="Responsibilities" items={job.responsibilities} />
+        )}
+        {job.qualifications.length > 0 && (
+          <DetailList
+            title="Required qualifications"
+            items={job.qualifications}
+          />
+        )}
+        {job.skills.length > 0 && (
+          <div>
+            <h3>Skills</h3>
+            <div className="job-skills">
+              {job.skills.map((skill) => (
+                <span key={skill}>{skill}</span>
+              ))}
+            </div>
+          </div>
+        )}
         <SkillMatch job={job} />
-        <p className="job-source-note">
-          Original source and application URL are unavailable for this fictional
-          preview.
-        </p>
+        {getSafeApplicationUrl(job.sourceUrl) && (
+          <p className="job-source-note">
+            <a
+              href={getSafeApplicationUrl(job.sourceUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View the original posting{job.source ? ` on ${job.source}` : ''}{' '}
+              <ExternalLink aria-hidden="true" />
+            </a>
+          </p>
+        )}
         <div className="dialog-actions">
           <button
             type="button"
@@ -371,44 +390,49 @@ function DetailList({ title, items }) {
     </div>
   )
 }
+// Real comparison from the backend: skills the job asks for that are (or are not) in the student's profile.
 function SkillMatch({ job }) {
+  const matched = job.matched_skills || []
+  const missing = job.skills_not_listed_in_profile || []
+  if (!matched.length && !missing.length) return null
   return (
     <section className="job-skill-match">
       <div>
-        <h3>Skill matching preview</h3>
-        <small>
-          Illustrative only · self-reported skills are not verified proficiency
-        </small>
+        <h3>Your skills for this job</h3>
+        <small>Based on the skills in your profile</small>
       </div>
-      {job.match === null ? (
-        <p>
-          Skill match information is unavailable until backend assessment data
-          is connected.
-        </p>
-      ) : (
-        <>
-          <strong>{job.match}% illustrative match</strong>
-          <div className="skill-match-grid">
-            {job.skills.map((skill, index) => (
-              <span
-                key={skill}
-                className={index < 3 ? 'is-demonstrated' : 'needs-improvement'}
-              >
-                {index < 3 ? 'Demonstrated' : 'Needs improvement'} · {skill}
-              </span>
-            ))}
-          </div>
-          <div className="job-skill-links">
-            <Link to="/learning">Explore learning resources</Link>
-            <Link to="/assessments">Practice assessments</Link>
-          </div>
-        </>
+      <div className="skill-match-grid">
+        {matched.map((skill) => (
+          <span key={`have-${skill}`} className="is-demonstrated">
+            In your profile · {skill}
+          </span>
+        ))}
+        {missing.map((skill) => (
+          <span key={`gap-${skill}`} className="needs-improvement">
+            Not in your profile · {skill}
+          </span>
+        ))}
+      </div>
+      {missing.length > 0 && (
+        <div className="job-skill-links">
+          <Link to="/learning">Explore learning resources</Link>
+          <Link to="/assessments">Practice assessments</Link>
+        </div>
       )}
     </section>
   )
 }
 
-export function JobsEmpty({ saved = false, onClear }) {
+export function JobsEmpty({ saved = false, noJobs = false, onClear }) {
+  if (noJobs) {
+    // Jobs are collected only for the student's own role, so there is nothing to broaden or clear.
+    return (
+      <div className="job-empty-state">
+        <BriefcaseBusiness aria-hidden="true" />
+        <h3>No jobs</h3>
+      </div>
+    )
+  }
   return (
     <div className="job-empty-state">
       <BriefcaseBusiness aria-hidden="true" />
