@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import {
   Bookmark,
   Check,
@@ -12,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { isSafeExternalUrl } from '../../utils/resourceValidation.js'
+import { defaultLearningFilters } from '../../hooks/useLearningFilters.js'
 
 const categoryIcons = {
   Videos: Video,
@@ -21,22 +23,15 @@ const categoryIcons = {
 }
 
 export function LearningStatCard({
-  icon: Icon,
   label,
   value,
   detail,
-  tone = 'blue',
 }) {
   return (
     <article className="learning-stat-card">
-      <span className={`learning-stat-icon learning-stat-icon--${tone}`}>
-        <Icon aria-hidden="true" />
-      </span>
-      <div>
-        <p>{label}</p>
-        <strong>{value}</strong>
-        <small>{detail}</small>
-      </div>
+      <p>{label}</p>
+      <strong>{value ?? '—'}</strong>
+      <small>{detail}</small>
     </article>
   )
 }
@@ -91,11 +86,9 @@ export function LearningResourceCard({ resource, onAction }) {
       <div className="resource-details">
         {resource.skill && <span>{resource.skill}</span>}
         {resource.difficulty && <span>{resource.difficulty}</span>}
-        {resource.status !== 'Not Started' && (
-          <span className={`resource-status resource-status--${resource.status.toLowerCase().replace(' ', '-')}`}>
-            {resource.status === 'Completed' && <Check aria-hidden="true" />} {resource.status}
-          </span>
-        )}
+        <span className={`resource-status resource-status--${resource.status.toLowerCase().replace(' ', '-')}`}>
+          {resource.status}
+        </span>
       </div>
       <div className="resource-provider">
         <span>{resource.provider}</span>
@@ -108,18 +101,18 @@ export function LearningResourceCard({ resource, onAction }) {
           className={`button button--${resource.status === 'Not Started' ? 'primary' : 'secondary'} button--small resource-action`}
         >
           {resource.status === 'Not Started'
-            ? 'Start Learning'
+            ? 'Start learning'
             : resource.status === 'In Progress'
-              ? 'Continue'
+              ? 'Continue learning'
               : 'Open again'}
         </ResourceLink>
         {resource.status === 'In Progress' && (
           <button
             type="button"
-            className="button button--primary button--small resource-action"
+            className="button button--secondary button--small resource-action"
             onClick={() => onAction(resource.id, 'complete')}
           >
-            <Check aria-hidden="true" /> Mark as completed
+            <Check aria-hidden="true" /> Mark complete
           </button>
         )}
       </div>
@@ -131,7 +124,8 @@ export function ContinueLearning({ resources, onAction }) {
   if (!resources.length)
     return (
       <div className="learning-inline-empty">
-        No learning in progress yet. Click Start Learning on a resource below to see it here.
+        <PlayCircle aria-hidden="true" />
+        <div><h4>No learning in progress</h4><p>Start a resource below to pick up here later.</p></div>
       </div>
     )
   return (
@@ -144,7 +138,7 @@ export function ContinueLearning({ resources, onAction }) {
           <div>
             <h3>{resource.title}</h3>
             <p>
-              {[resource.provider, resource.category, resource.skill].filter(Boolean).join(' · ')}
+              {[resource.provider, resource.skill, resource.status].filter(Boolean).join(' · ')}
             </p>
           </div>
           <div className="continue-learning-actions">
@@ -153,14 +147,14 @@ export function ContinueLearning({ resources, onAction }) {
               onAction={onAction}
               className="button button--primary button--small"
             >
-              Continue
+              Continue learning
             </ResourceLink>
             <button
               type="button"
               className="button button--secondary button--small"
               onClick={() => onAction(resource.id, 'complete')}
             >
-              <Check aria-hidden="true" /> Completed
+              <Check aria-hidden="true" /> Mark complete
             </button>
           </div>
         </article>
@@ -173,8 +167,8 @@ export function SavedResources({ resources, onAction }) {
   if (!resources.length)
     return (
       <div className="learning-inline-empty">
-        Nothing saved yet. Use the bookmark on a resource to keep it here. Saved resources stay
-        until you remove them, even when daily recommendations change.
+        <Bookmark aria-hidden="true" />
+        <div><h4>No saved resources</h4><p>Bookmark a resource to find it here later.</p></div>
       </div>
     )
   return (
@@ -215,13 +209,26 @@ export function SavedResources({ resources, onAction }) {
   )
 }
 
+function FilterField({ field, value, onChange }) {
+  const [key, label, options] = field
+  return (
+    <label className="learning-filter">
+      <span>{label}</span>
+      <select value={value} onChange={(event) => onChange(key, event.target.value)}>
+        {options.map((option) => <option key={option}>{option}</option>)}
+      </select>
+    </label>
+  )
+}
+
 export function LearningFilters({
-  filters,
-  resources,
-  activeFilterCount,
-  onUpdate,
-  onClear,
+  filters, resources, activeFilterCount, onUpdate, onApply, onClear, resultCount,
 }) {
+  const dialog = useRef(null)
+  const trigger = useRef(null)
+  const search = useRef(null)
+  const backdropPress = useRef(false)
+  const [draft, setDraft] = useState(null)
   const skills = [...new Set(resources.flatMap((resource) => resource.skills))].sort()
   const fields = [
     ['category', 'Resource type', ['All Resources', 'Videos', 'One-shot videos', 'Playlists', 'Courses']],
@@ -229,46 +236,109 @@ export function LearningFilters({
     ['skill', 'Skill', ['All Skills', ...skills]],
     ['status', 'Learning status', ['All', 'Not Started', 'In Progress', 'Completed', 'Saved']],
     ['cost', 'Cost', ['All', 'Free', 'Paid']],
-    ['sort', 'Sort by', ['Recommended', 'Title A–Z']],
   ]
+  const panelCount = fields.filter(([key]) => filters[key] !== defaultLearningFilters[key]).length
+
+  function selectionFrom(values) {
+    return Object.fromEntries(fields.map(([key]) => [key, values[key]]))
+  }
+
+  function openFilters() {
+    search.current?.blur()
+    setDraft(selectionFrom(filters))
+    dialog.current.showModal()
+  }
+
+  function closeFilters() {
+    setDraft(null)
+    // The trigger may become hidden if the student rotates or expands the viewport.
+    if (trigger.current?.getClientRects().length) trigger.current.focus({ preventScroll: true })
+    else search.current?.focus({ preventScroll: true })
+  }
+
   return (
-    <div className="learning-filter-panel">
-      <div className="learning-search">
-        <Search aria-hidden="true" />
-        <label className="sr-only" htmlFor="learning-search">
-          Search learning resources
+    <div className="learning-toolbar" role="search" aria-label="Find learning resources">
+      <div className="learning-toolbar-top">
+        <label className="learning-search">
+          <Search aria-hidden="true" />
+          <span className="sr-only">Search resources by title, skill or provider</span>
+          <input
+            ref={search}
+            type="search"
+            value={filters.query}
+            onChange={(event) => onUpdate('query', event.target.value)}
+            placeholder="Search resources"
+          />
         </label>
-        <input
-          id="learning-search"
-          value={filters.query}
-          onChange={(event) => onUpdate('query', event.target.value)}
-          placeholder="Search by title, skill or provider"
-        />
+        <button
+          ref={trigger}
+          className="button button--secondary learning-filter-trigger"
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="learning-filter-dialog"
+          onClick={openFilters}
+        >
+          <Filter aria-hidden="true" />
+          Filters{panelCount > 0 && <span className="learning-filter-count">{panelCount}</span>}
+        </button>
+        <FilterField field={['sort', 'Sort by', ['Recommended', 'Title A–Z']]} value={filters.sort} onChange={onUpdate} />
       </div>
-      <div className="learning-filter-row">
-        <span className="filter-heading">
-          <Filter aria-hidden="true" /> Filter resources
-        </span>
-        {fields.map(([key, label, options]) => (
-          <label className="learning-filter" key={key}>
-            <span>{label}</span>
-            <select
-              value={filters[key]}
-              onChange={(event) => onUpdate(key, event.target.value)}
-              aria-label={label}
-            >
-              {options.map((option) => (
-                <option key={option}>{option}</option>
-              ))}
-            </select>
-          </label>
+
+      <div className="learning-filter-inline" aria-label="Resource filters" role="group">
+        {fields.map((field) => (
+          <FilterField key={field[0]} field={field} value={filters[field[0]]} onChange={onUpdate} />
         ))}
-        {(activeFilterCount > 0 || filters.query) && (
-          <button type="button" className="clear-filters" onClick={onClear}>
+      </div>
+
+      <div className="learning-toolbar-meta">
+        <p role="status">{resultCount} {resultCount === 1 ? 'result' : 'results'}</p>
+        {activeFilterCount > 0 && (
+          <button type="button" className="learning-clear-filters" onClick={onClear}>
             <X aria-hidden="true" /> Clear filters
           </button>
         )}
       </div>
+
+      <dialog
+        ref={dialog}
+        id="learning-filter-dialog"
+        className="learning-filter-dialog"
+        aria-labelledby="learning-filters-title"
+        onClose={closeFilters}
+        onPointerDown={(event) => { backdropPress.current = event.target === event.currentTarget }}
+        onClick={(event) => {
+          if (backdropPress.current && event.target === event.currentTarget) dialog.current.close()
+        }}
+      >
+        <form onSubmit={(event) => {
+          event.preventDefault()
+          if (draft) onApply(draft)
+          dialog.current.close()
+        }}>
+          <header>
+            <h3 id="learning-filters-title">Filter resources</h3>
+            <button type="button" className="learning-dialog-close" aria-label="Close filters" autoFocus onClick={() => dialog.current.close()}>
+              <X aria-hidden="true" />
+            </button>
+          </header>
+          <div className="learning-filter-body">
+            {fields.map((field) => (
+              <FilterField
+                key={field[0]}
+                field={field}
+                value={(draft || filters)[field[0]]}
+                onChange={(key, value) => setDraft((current) => ({ ...current, [key]: value }))}
+              />
+            ))}
+          </div>
+          <footer>
+            <button type="button" className="button button--secondary" onClick={() => setDraft(selectionFrom(defaultLearningFilters))}>
+              Reset filters
+            </button>
+            <button type="submit" className="button button--primary">Apply filters</button>
+          </footer>
+        </form>
+      </dialog>
     </div>
   )
 }

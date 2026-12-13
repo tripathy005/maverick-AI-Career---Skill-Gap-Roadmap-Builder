@@ -1,9 +1,7 @@
 import { useState } from 'react'
-import { BookOpen, Bookmark, CalendarCheck, PlayCircle, RotateCcw } from 'lucide-react'
+import { BookOpen, CircleAlert, Search } from 'lucide-react'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import {
-  ErrorState,
-  LoadingSkeleton,
   PageHeader,
   SectionCard,
 } from '../components/portal/DashboardComponents.jsx'
@@ -19,6 +17,7 @@ import { useLearningFilters } from '../hooks/useLearningFilters.js'
 import { useLearning } from '../hooks/useLearning.js'
 import { useProfileOptions, useStudentProfile } from '../hooks/useStudentProfile.js'
 import { useAuth } from '../hooks/useAuth.js'
+import './Learning.css'
 
 function useTargetRole() {
   const profile = useStudentProfile().data?.profile
@@ -31,10 +30,7 @@ function useTargetRole() {
 function CoverageNotice({ data, searching, message, onFind }) {
   if (searching) {
     return (
-      <div className="demo-banner" role="status" aria-live="polite">
-        <span>Finding resources</span> We are collecting videos and courses for your skills.
-        This can take a couple of minutes.
-      </div>
+      <AuthStatusMessage>Finding videos and courses for your skills…</AuthStatusMessage>
     )
   }
   if (message) {
@@ -42,16 +38,38 @@ function CoverageNotice({ data, searching, message, onFind }) {
   }
   if (data?.status === 'available' || !data) return null
   return (
-    <div className="demo-banner">
-      <span>More resources coming</span> Your recommendations are refreshed every morning.
+    <div className="learning-coverage">
+      <p>Recommendations refresh daily.</p>
       {data.can_request_search && (
-        <>
-          {' '}
-          <button type="button" className="button button--secondary button--small" onClick={onFind}>
-            Find resources now
-          </button>
-        </>
+        <button type="button" className="button button--secondary button--small" onClick={onFind}>
+          Find resources now
+        </button>
       )}
+    </div>
+  )
+}
+
+function LearningPlaceholder({ kind, label }) {
+  const count = kind === 'stats' ? 4 : kind === 'resources' ? 3 : 1
+  const layout = { stats: 'learning-stats-grid', resources: 'learning-resource-grid', row: 'continue-learning-list' }[kind]
+  return (
+    <div className={layout} role="status">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className={`learning-skeleton learning-skeleton--${kind}`} aria-hidden="true">
+          <span /><span /><span />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function LearningError({ title, onRetry }) {
+  return (
+    <div className="learning-error" role="alert">
+      <CircleAlert aria-hidden="true" />
+      <p>{title}</p>
+      <button type="button" className="button button--secondary button--small" onClick={onRetry}>Retry</button>
     </div>
   )
 }
@@ -62,7 +80,7 @@ function LearningHub({ userId }) {
     recommendations, library, resources, inProgress, saved, stats, act, findResources, searching, searchMessage,
   } = useLearning(userId)
   const [actionError, setActionError] = useState('')
-  const { filters, filteredResources, activeFilterCount, updateFilter, clearFilters } = useLearningFilters(resources)
+  const { filters, filteredResources, activeFilterCount, updateFilter, applyFilters, clearFilters } = useLearningFilters(resources)
 
   async function onAction(resourceId, action) {
     setActionError('')
@@ -73,76 +91,54 @@ function LearningHub({ userId }) {
     }
   }
 
-  if (recommendations.isPending || library.isPending) return <LoadingSkeleton />
-  if (recommendations.isError || library.isError) {
-    return (
-      <ErrorState
-        onRetry={() => {
-          recommendations.refetch()
-          library.refetch()
-        }}
-      />
-    )
-  }
-
   return (
-    <>
+    <div className="learning-hub">
       <PageHeader
-        eyebrow="Learning Hub"
-        title="Learn. Practice. Grow."
+        title="Study resources"
         description="Videos, playlists and courses chosen for your target role and skill level."
-        action={
+        action={role && (
           <div className="learning-role-summary">
             <span>Target role</span>
-            <strong>{role || 'Your target role'}</strong>
+            <strong>{role}</strong>
           </div>
-        }
+        )}
       />
       {actionError && <AuthStatusMessage type="error">{actionError}</AuthStatusMessage>}
-      <section className="learning-stats-grid">
-        <LearningStatCard icon={BookOpen} label="Completed resources" value={stats?.completed ?? 0} detail="All time" />
-        <LearningStatCard
-          icon={PlayCircle}
-          label="In progress"
-          value={stats?.in_progress ?? 0}
-          detail="Started, not completed"
-          tone="orange"
-        />
-        <LearningStatCard icon={Bookmark} label="Saved resources" value={stats?.saved ?? 0} detail="Kept until you remove them" />
-        <LearningStatCard
-          icon={CalendarCheck}
-          label="Completed this week"
-          value={stats?.completed_this_week ?? 0}
-          detail="Since Monday"
-          tone="orange"
-        />
-      </section>
-      <SectionCard title="Continue learning" eyebrow="Pick up where you left off">
-        <ContinueLearning resources={inProgress} onAction={onAction} />
+      {library.isPending ? <LearningPlaceholder kind="stats" label="Loading learning statistics" /> : (
+        <section className="learning-stats-grid" aria-label="Learning statistics">
+          <LearningStatCard label="Completed resources" value={stats?.completed} detail="All time" />
+          <LearningStatCard label="In progress" value={stats?.in_progress} detail="Started resources" />
+          <LearningStatCard label="Saved resources" value={stats?.saved} detail="In your library" />
+          <LearningStatCard label="Completed this week" value={stats?.completed_this_week} detail="Since Monday" />
+        </section>
+      )}
+      <SectionCard title="Continue learning" className="learning-section">
+        {library.isPending ? <LearningPlaceholder kind="row" label="Loading learning activity" />
+          : library.isError && !library.data
+            ? <LearningError title="Your learning activity could not be loaded." onRetry={() => library.refetch()} />
+            : <ContinueLearning resources={inProgress} onAction={onAction} />}
       </SectionCard>
-      <SectionCard
-        title="Explore learning resources"
-        eyebrow="Recommended for your role"
-        action={
-          <span className="card-note">
-            {filteredResources.length} result{filteredResources.length === 1 ? '' : 's'}
-          </span>
-        }
-      >
+      <SectionCard title="Explore learning resources" className="learning-section learning-explore">
         <CoverageNotice
           data={recommendations.data}
           searching={searching}
           message={searchMessage}
           onFind={findResources}
         />
-        <LearningFilters
+        {recommendations.isError && (
+          <LearningError title="Recommendations could not be refreshed." onRetry={() => recommendations.refetch()} />
+        )}
+        {recommendations.data && <LearningFilters
           filters={filters}
           resources={resources}
           activeFilterCount={activeFilterCount}
           onUpdate={updateFilter}
+          onApply={applyFilters}
           onClear={clearFilters}
-        />
-        {filteredResources.length ? (
+          resultCount={filteredResources.length}
+        />}
+        {recommendations.isPending ? <LearningPlaceholder kind="resources" label="Loading recommendations" />
+          : !recommendations.data ? null : filteredResources.length ? (
           <div className="learning-resource-grid">
             {filteredResources.map((resource) => (
               <LearningResourceCard key={resource.id} resource={resource} onAction={onAction} />
@@ -150,7 +146,7 @@ function LearningHub({ userId }) {
           </div>
         ) : (
           <div className="learning-no-results">
-            <RotateCcw aria-hidden="true" />
+            {resources.length ? <Search aria-hidden="true" /> : <BookOpen aria-hidden="true" />}
             <h3>{resources.length ? 'No matching resources' : 'No resources yet'}</h3>
             {resources.length > 0 && (
               <>
@@ -160,20 +156,24 @@ function LearningHub({ userId }) {
                 </button>
               </>
             )}
+            {!resources.length && <p>Recommendations will appear here when resources are available for your role.</p>}
           </div>
         )}
       </SectionCard>
       <SectionCard
         title="Saved resources"
-        eyebrow="Your wishlist"
-        action={<span className="card-note">{saved.length} saved</span>}
+        className="learning-section"
+        action={library.data && <span className="card-note">{saved.length} saved</span>}
       >
-        <SavedResources resources={saved} onAction={onAction} />
+        {library.isPending ? <LearningPlaceholder kind="row" label="Loading saved resources" />
+          : library.isError && !library.data
+            ? <p className="learning-footer-note">Retry loading your library in Continue learning.</p>
+            : <SavedResources resources={saved} onAction={onAction} />}
       </SectionCard>
       <p className="learning-footer-note">
         Completing a resource is separate from verified skill mastery. Assessments measure your skills.
       </p>
-    </>
+    </div>
   )
 }
 

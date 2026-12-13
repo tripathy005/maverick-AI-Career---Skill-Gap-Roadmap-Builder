@@ -39,8 +39,11 @@ export function useLearningFilters(resources) {
   function updateFilter(key, value) {
     setFilters((current) => ({ ...current, [key]: value }))
   }
+  function applyFilters(selection) {
+    setFilters((current) => ({ ...current, ...selection }))
+  }
   function clearFilters() {
     setFilters(defaultLearningFilters)
   }
-  return { filters, filteredResources, activeFilterCount, updateFilter, clearFilters }
+  return { filters, filteredResources, activeFilterCount, updateFilter, applyFilters, clearFilters }
 }
