@@ -1,0 +1,65 @@
+# Daily learning-resource refresh at 06:00 IST.
+# Runs on GitHub's machines against the Neon database; it does not touch the Render web service.
+# Required repository secrets: DATABASE_URL, DJANGO_SECRET_KEY, JWT_SIGNING_KEY,
+# APIFY_API_TOKEN, OPENROUTER_API_KEY. See backend/LEARNING_RESOURCES.md.
+name: Daily learning refresh
+
+on:
+  schedule:
+    - cron: "30 0 * * *" # 00:30 UTC = 06:00 IST. GitHub may start scheduled runs late.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Plan only: no AI calls, no Apify spend, no database writes"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-learning-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.jobs
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+      JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
+      APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # A manual run is a dry run unless unticked; scheduled runs are always real.
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Check configuration
+        run: python manage.py refresh_learning_resources --check-config
+
+      - name: Dry run
+        if: env.DRY_RUN == 'true'
+        run: python manage.py refresh_learning_resources --dry-run
+
+      - name: Refresh learning resources
+        if: env.DRY_RUN != 'true'
+        run: python manage.py refresh_learning_resources
+
+      - name: Process queued requests
+        if: env.DRY_RUN != 'true'
+        run: python manage.py process_learning_resource_requests

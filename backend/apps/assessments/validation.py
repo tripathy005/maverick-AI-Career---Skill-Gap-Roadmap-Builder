@@ -1,5 +1,6 @@
 """Strict server-side validation of AI-generated assessments. Nothing is saved unless this passes."""
-from unicodedata import category
+import re
+from unicodedata import category, normalize as unicode_normalize
 
 from .constants import (
     ASSESSMENT_TYPE,
@@ -7,11 +8,13 @@ from .constants import (
     MAX_OPTION_LENGTH,
     MAX_QUESTION_LENGTH,
     MAX_SKILL_LENGTH,
+    MAX_TOPIC_LENGTH,
     OPTION_KEYS,
     QUESTION_COUNT,
     QUESTION_TYPES,
+    SUPPORTING_SKILLS,
 )
-from .dedup import fingerprint, normalize
+from .dedup import fingerprint
 
 VALID_TYPES = {value for value, _ in QUESTION_TYPES}
 
@@ -40,8 +43,51 @@ def _integer(value, name):
     return value
 
 
-def validate_assessment(payload, *, requested_difficulty):
-    """Return a list of 10 clean question dicts ordered by question_number, or raise InvalidAssessment."""
+def option_key(text):
+    """Comparison key for answer options: only Unicode form and whitespace are normalized.
+
+    Punctuation and case are kept because in code they change the answer:
+    `5` vs `'5'`, `[1, 2]` vs `(1, 2)`, `True` vs `true`, `x = 5` vs `x == 5`.
+    """
+    return " ".join(unicode_normalize("NFKC", text).split())
+
+
+def canonical_skill(raw, allowed_skills, supporting_skills=SUPPORTING_SKILLS):
+    """Map a model-supplied skill onto the backend's skill vocabulary.
+
+    Exact (case-insensitive) matches win. Otherwise the longest allowed skill that appears as a
+    whole term inside the text is used, so "Python Fundamentals" becomes "Python".
+    """
+    key = " ".join(raw.split()).casefold()
+    lookup = {skill.casefold(): skill for skill in (*allowed_skills, *supporting_skills)}
+    if key in lookup:
+        return lookup[key]
+    matches = [
+        skill for skill in allowed_skills
+        if re.search(rf"(?<![\w+#]){re.escape(skill.casefold())}(?![\w+#])", key)
+    ]
+    if not matches:
+        raise InvalidAssessment("A question skill is not one of the allowed skills.")
+    return max(matches, key=len)
+
+
+def canonical_topic(raw, allowed_topics):
+    """Return the approved checkpoint topic matching `raw` (case and spacing ignored), or raise."""
+    key = " ".join(raw.split()).casefold()
+    for topic in allowed_topics:
+        if " ".join(topic.split()).casefold() == key:
+            return topic
+    raise InvalidAssessment("A question topic is outside the active checkpoint.")
+
+
+def validate_assessment(payload, *, requested_difficulty, allowed_skills=None, allowed_topics=None):
+    """Return a list of 10 clean question dicts ordered by question_number, or raise InvalidAssessment.
+
+    When `allowed_skills` is given, every question's skill is mapped onto that vocabulary.
+    When `allowed_topics` is given (checkpoint scope), skills must come from `allowed_skills`
+    only, with no supporting skills, and every topic must be one of the approved topics.
+    """
+    scoped = allowed_topics is not None
     if not isinstance(payload, dict) or set(payload) != {"assessment_metadata", "questions"}:
         raise InvalidAssessment("Unexpected top-level keys.")
     metadata = payload["assessment_metadata"]
@@ -60,7 +106,7 @@ def validate_assessment(payload, *, requested_difficulty):
 
     cleaned, numbers, fingerprints = [], set(), set()
     expected_keys = {
-        "question_number", "skill", "difficulty_level", "question_type", "question_text", "options",
+        "question_number", "skill", "topic", "difficulty_level", "question_type", "question_text", "options",
         "correct_answer", "explanation",
     }
     for item in questions:
@@ -79,7 +125,7 @@ def validate_assessment(payload, *, requested_difficulty):
         if not isinstance(options, dict) or set(options) != set(OPTION_KEYS):
             raise InvalidAssessment("Each question needs exactly options A, B, C and D.")
         clean_options = {key: _text(options[key], "option", MAX_OPTION_LENGTH) for key in OPTION_KEYS}
-        if len({normalize(text) for text in clean_options.values()}) != len(OPTION_KEYS):
+        if len({option_key(text) for text in clean_options.values()}) != len(OPTION_KEYS):
             raise InvalidAssessment("Options within a question must be distinct.")
         if item["correct_answer"] not in OPTION_KEYS:
             raise InvalidAssessment("correct_answer must be A, B, C or D.")
@@ -89,9 +135,16 @@ def validate_assessment(payload, *, requested_difficulty):
         if digest in fingerprints:
             raise InvalidAssessment("Duplicate question within the assessment.")
         fingerprints.add(digest)
+        skill = " ".join(_text(item["skill"], "skill", MAX_SKILL_LENGTH).split())
+        if allowed_skills:
+            skill = canonical_skill(skill, allowed_skills, () if scoped else SUPPORTING_SKILLS)
+        topic = " ".join(_text(item["topic"], "topic", MAX_TOPIC_LENGTH).split())
+        if scoped:
+            topic = canonical_topic(topic, allowed_topics)
         cleaned.append({
             "question_number": number,
-            "skill": " ".join(_text(item["skill"], "skill", MAX_SKILL_LENGTH).split()),
+            "skill": skill,
+            "topic": topic,
             "difficulty_level": requested_difficulty,
             "question_type": item["question_type"],
             "question_text": question_text,

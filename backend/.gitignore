@@ -1,5 +1,8 @@
 .env
 
+# Local-only tests (team decision: tests are not committed for now)
+local_tests/
+
 # Scraper / test run output
 scraper_test_output/
 test_output/

@@ -22,7 +22,7 @@ Access tokens expire according to the existing Simple JWT settings. No credentia
 
 ## API groups
 
-The documented API is organized as Authentication and Authorization, Student Onboarding, Learning Resources, Jobs, and Administration and System APIs. Only implemented routes are exposed; documentation does not create placeholder endpoints.
+The documented API is organized as Authentication and Authorization, Student Onboarding, Learning Resources, Jobs, Assessments, Career Roadmap, and Administration and System APIs. Roadmap endpoints are described in [ROADMAPS.md](ROADMAPS.md). Only implemented routes are exposed; documentation does not create placeholder endpoints.
 
 ## Documenting new endpoints
 

@@ -25,6 +25,10 @@ class Assessment(models.Model):
     # 1-based count of successfully generated assessments for this student and role.
     sequence_number = models.PositiveIntegerField()
     previous_assessment = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # The roadmap checkpoint whose topics scoped this assessment. Null for assessments created before roadmaps.
+    checkpoint = models.ForeignKey(
+        "roadmaps.RoadmapCheckpointTemplate", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.IN_PROGRESS)
     difficulty_level = models.PositiveSmallIntegerField()
     difficulty_label = models.CharField(max_length=20)
@@ -53,17 +57,19 @@ class Assessment(models.Model):
             models.Index(fields=["student", "created_at"], name="assessment_student_created"),
             models.Index(fields=["student", "target_role", "-sequence_number"], name="assessment_student_role_seq"),
             models.Index(fields=["student", "status"], name="assessment_student_status"),
+            models.Index(fields=["student", "checkpoint", "status"], name="assessment_student_checkpoint"),
         ]
 
 
 class AssessmentQuestion(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="questions")
-    # Denormalized so uniqueness across a student's history for one role is enforced by the database.
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     target_role = models.CharField(max_length=64)
     question_number = models.PositiveSmallIntegerField()
     skill = models.CharField(max_length=80)
+    # One of the checkpoint's approved topics. Blank for assessments created before roadmaps.
+    topic = models.CharField(max_length=80, blank=True, default="")
     question_type = models.CharField(max_length=20, choices=QUESTION_TYPES)
     difficulty_level = models.PositiveSmallIntegerField()
     question_text = models.TextField()
@@ -77,9 +83,8 @@ class AssessmentQuestion(models.Model):
         ordering = ["question_number"]
         constraints = [
             models.UniqueConstraint(fields=["assessment", "question_number"], name="question_unique_number"),
-            models.UniqueConstraint(
-                fields=["student", "target_role", "fingerprint"], name="question_unique_student_role_fingerprint",
-            ),
+            # Repeats are blocked against the immediately preceding exam only (generation.py),
+            # so there is no lifetime uniqueness constraint on the fingerprint.
             models.CheckConstraint(
                 condition=Q(question_number__gte=1, question_number__lte=QUESTION_COUNT),
                 name="question_number_range",
@@ -155,3 +160,33 @@ class GenerationLease(models.Model):
     student = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     token = models.UUIDField()
     expires_at = models.DateTimeField()
+
+
+class SkillStage(models.Model):
+    """Assessment-demonstrated learning stage for one skill, recomputed by the daily refresh.
+
+    `level` is the level to learn next (not a certification of mastery). It is derived only
+    from submitted assessment answers and replaces the self-reported level in search planning.
+    """
+
+    class Level(models.TextChoices):
+        BEGINNER = "beginner", "Beginner"
+        INTERMEDIATE = "intermediate", "Intermediate"
+        ADVANCED = "advanced", "Advanced"
+
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="skill_stages")
+    target_role = models.CharField(max_length=64)
+    skill = models.CharField(max_length=80)
+    level = models.CharField(max_length=16, choices=Level.choices)
+    mastered_level = models.CharField(max_length=16, choices=Level.choices, blank=True)
+    weak = models.BooleanField(default=False)
+    questions_answered = models.PositiveIntegerField()
+    correct_answers = models.PositiveIntegerField()
+    computed_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["skill"]
+        constraints = [
+            models.UniqueConstraint(fields=["student", "skill"], name="skill_stage_unique_student_skill"),
+        ]
+        indexes = [models.Index(fields=["student", "target_role"], name="skill_stage_student_role")]

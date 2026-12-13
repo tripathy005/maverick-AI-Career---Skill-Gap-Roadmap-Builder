@@ -27,6 +27,8 @@ from .models import (
     CollectionRequest, CollectionRun, CollectionState, ProfilePublication, Resource, ResourceSnapshot,
     RoleResource, SearchSubscription, SkillResource,
 )
+from apps.ai_engine.openrouter import OpenRouterError
+
 from .normalization import normalize_result
 from .provider import ApifyGoogleSearch, CollectionConfig, CollectionError
 
@@ -118,6 +120,10 @@ class PipelineTests(TestCase):
         self.apify = ApifyFixture()
         self.enterContext(patch("apps.learning_resources.provider.build_opener", return_value=Mock(open=self.apify.open)))
         self.enterContext(patch("apps.learning_resources.provider.sleep"))
+        # The real .env may hold an OpenRouter key; never call the provider from this suite.
+        self.enterContext(patch(
+            "apps.learning_resources.topics.get_ai_client", side_effect=OpenRouterError("configuration", "disabled"),
+        ))
         self.aws = Mock()
         self.objects = {}
         self.aws.put_object.side_effect = self.upload
