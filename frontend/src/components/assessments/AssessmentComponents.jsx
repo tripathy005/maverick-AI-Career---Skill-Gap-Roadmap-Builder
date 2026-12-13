@@ -260,11 +260,20 @@ export function AssessmentHistory({ records, onView, onResume }) {
   )
 }
 
-export function AssessmentInstructions({ overview, openerRef, onCancel, onStart, starting, error }) {
+const GENERATION_MESSAGES = {
+  preparing: 'Generating questions for this checkpoint',
+  slow: 'Question generation is taking longer than expected',
+  checking: 'Checking assessment availability',
+}
+
+export function AssessmentInstructions({ overview, openerRef, onCancel, onStart, onCheckStatus, phase, needsStatusCheck, error }) {
   const dialog = useRef(null)
   const title = useRef(null)
   const generation = useRef(null)
   const startButton = useRef(null)
+  const checkButton = useRef(null)
+  const busy = Boolean(phase)
+  const canStart = overview.can_start && !needsStatusCheck
   const usage = overview.daily_usage
   const difficulty = overview.next_difficulty
 
@@ -280,22 +289,23 @@ export function AssessmentInstructions({ overview, openerRef, onCancel, onStart,
   }, [openerRef])
 
   useEffect(() => {
-    if (starting) generation.current?.focus()
-    else if (error) startButton.current?.focus()
-  }, [starting, error])
+    if (busy) generation.current?.focus()
+    else if (needsStatusCheck) checkButton.current?.focus()
+    else if (error) (canStart ? startButton.current : title.current)?.focus()
+  }, [busy, canStart, needsStatusCheck, error])
 
   return (
     <dialog
       ref={dialog}
       className="assessment-dialog"
       aria-labelledby="assessment-instructions-title"
-      closedby={starting ? 'none' : 'closerequest'}
+      closedby={busy ? 'none' : 'closerequest'}
       onKeyDown={(event) => {
-        if (starting && event.key === 'Escape') event.preventDefault()
+        if (busy && event.key === 'Escape') event.preventDefault()
       }}
       onCancel={(event) => {
         event.preventDefault()
-        if (!starting) onCancel()
+        if (!busy) onCancel()
       }}
     >
       <div className="assessment-dialog-head">
@@ -310,7 +320,7 @@ export function AssessmentInstructions({ overview, openerRef, onCancel, onStart,
           className="assessment-dialog-close"
           aria-label="Close instructions"
           onClick={onCancel}
-          disabled={starting}
+          disabled={busy}
         >
           <X aria-hidden="true" />
         </button>
@@ -323,10 +333,10 @@ export function AssessmentInstructions({ overview, openerRef, onCancel, onStart,
           )}
           {usage && <AssessmentFact label="Attempts left" value={usage.tests_remaining} />}
         </dl>
-        {starting ? (
-          <div ref={generation} tabIndex={-1} className="assessment-generation" role="status">
+        {busy ? (
+          <div ref={generation} tabIndex={-1} className="assessment-generation">
             <LoaderCircle aria-hidden="true" />
-            <span>Preparing your assessment…</span>
+            <span role="status">{GENERATION_MESSAGES[phase]}</span>
           </div>
         ) : (
           <ul className="instruction-list">
@@ -338,20 +348,26 @@ export function AssessmentInstructions({ overview, openerRef, onCancel, onStart,
         {error && <AuthStatusMessage type="error">{error}</AuthStatusMessage>}
       </div>
       <div className="assessment-dialog-actions">
-        <button type="button" className="button button--secondary" onClick={onCancel} disabled={starting}>
+        <button type="button" className="button button--secondary" onClick={onCancel} disabled={busy}>
           Cancel
         </button>
-        <button
-          ref={startButton}
-          type="button"
-          className="button button--primary"
-          onClick={onStart}
-          disabled={starting}
-          aria-busy={starting}
-        >
-          {starting ? 'Preparing…' : 'Start Assessment'}
-          {!starting && <ArrowRight aria-hidden="true" />}
-        </button>
+        {needsStatusCheck ? (
+          <button ref={checkButton} type="button" className="button button--primary" onClick={onCheckStatus} disabled={busy}>
+            Check assessment status
+          </button>
+        ) : (
+          <button
+            ref={startButton}
+            type="button"
+            className="button button--primary"
+            onClick={onStart}
+            disabled={busy || !canStart}
+            aria-busy={busy}
+          >
+            Start Assessment
+            {!busy && <ArrowRight aria-hidden="true" />}
+          </button>
+        )}
       </div>
     </dialog>
   )

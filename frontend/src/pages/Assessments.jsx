@@ -25,15 +25,33 @@ import {
 } from '../hooks/useAssessments.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useCurrentRoadmap } from '../hooks/useRoadmap.js'
+import { getSessionGeneration } from '../utils/session.js'
+import { automaticCheckDelays, needsGenerationReconciliation, reconcileAssessment } from '../utils/assessmentRecovery.js'
 
 function errorMessage(error, fallback) {
+  if (error?.errorCode === 'GENERATION_IN_PROGRESS') {
+    return 'An assessment is already being prepared. We are checking for it now.'
+  }
+  if (error?.errorCode === 'GENERATION_CONFLICT' || error?.status === 409) {
+    return 'The assessment state changed while it was being prepared. We are checking for the latest assessment.'
+  }
+  if (error?.errorCode === 'AI_UNAVAILABLE' || error?.errorCode === 'AI_GENERATION_FAILED' || error?.status === 503) {
+    return 'Assessment generation is temporarily unavailable. Please try again shortly.'
+  }
   if (error?.code === 'ECONNABORTED') {
-    return 'This took too long. Please try again in a minute.'
+    return 'The request took too long. We are checking whether the assessment was created.'
   }
   if (error?.status === 429 && error.retryAfter && !error.errorCode) {
     return `Too many attempts. Please try again in ${error.retryAfter} seconds.`
   }
   return error?.message || fallback
+}
+
+function recoveryFailureMessage(error) {
+  if (error?.errorCode === 'AI_UNAVAILABLE' || error?.errorCode === 'AI_GENERATION_FAILED' || error?.status === 503) {
+    return 'Assessment generation is temporarily unavailable. You can check for an assessment again or retry when the service is available.'
+  }
+  return 'Generation status is uncertain. Check assessment status before trying to generate another assessment.'
 }
 
 function secondsUntil(expiresAt, now) {
@@ -63,7 +81,10 @@ function AssessmentWorkspace({ userId }) {
   const [mode, setMode] = useState('overview')
   const [showInstructions, setShowInstructions] = useState(false)
   const instructionsOpener = useRef(null)
-  const [starting, setStarting] = useState(false)
+  const [phase, setPhase] = useState('')
+  const [needsStatusCheck, setNeedsStatusCheck] = useState(false)
+  const startOperation = useRef(null)
+  const questionsReceivedAt = useRef(null)
   const [startError, setStartError] = useState('')
   const [loadingMessage, setLoadingMessage] = useState('')
   const [exam, setExam] = useState(null)
@@ -76,6 +97,67 @@ function AssessmentWorkspace({ userId }) {
   const roadmap = useCurrentRoadmap(userId, {
     enabled: mode === 'results' && Boolean(result?.checkpoint),
   })
+
+  useEffect(() => () => {
+    startOperation.current?.abort()
+    startOperation.current = null
+  }, [])
+
+  useEffect(() => {
+    if (mode === 'exam' && questionsReceivedAt.current !== null) {
+      performance.measure('assessment: questions received to React commit', {
+        start: questionsReceivedAt.current,
+      })
+      questionsReceivedAt.current = null
+    }
+  }, [mode, exam])
+
+  function runStartOperation(action) {
+    if (startOperation.current) return
+    const controller = new AbortController()
+    const session = getSessionGeneration()
+    const isCurrent = () => !controller.signal.aborted && session === getSessionGeneration()
+    startOperation.current = controller
+    setStartError('')
+    return action(controller.signal, isCurrent).finally(() => {
+      if (startOperation.current === controller) startOperation.current = null
+      if (isCurrent()) setPhase('')
+    })
+  }
+
+  async function recoverActiveAssessment(delays, signal, isCurrent) {
+    const outcome = await reconcileAssessment({
+      delays,
+      wait: (delay) => new Promise((resolve) => window.setTimeout(resolve, delay)),
+      isCurrent,
+      readOverview: () => overview.refetch(),
+      readAssessment: (id) => getAssessment(id, signal),
+    })
+    if (!outcome || !isCurrent()) return
+    if (outcome.assessment) acceptAssessment(outcome.assessment, { recovered: true })
+    return outcome.overview
+  }
+
+  function acceptAssessment(assessment, { recovered = false } = {}) {
+    questionsReceivedAt.current = performance.now()
+    setShowInstructions(false)
+    setNeedsStatusCheck(false)
+    openExam(assessment)
+    refresh({ includeOverview: !recovered })
+  }
+
+  function checkAssessmentStatus() {
+    return runStartOperation(async (signal, isCurrent) => {
+      setPhase('checking')
+      const latest = await recoverActiveAssessment([0], signal, isCurrent)
+      if (!latest || !isCurrent()) return
+      const canRetry = !latest.isError && !latest.data?.active_assessment_id && latest.data?.can_start
+      setNeedsStatusCheck(!canRetry)
+      setStartError(canRetry
+        ? 'No active assessment was found. You can try again.'
+        : 'Assessment availability could not be confirmed. Check again or return to the overview.')
+    })
+  }
 
   function openExam(assessment) {
     setExam(assessment)
@@ -93,21 +175,35 @@ function AssessmentWorkspace({ userId }) {
     refresh()
   }
 
-  async function startAssessment() {
-    setStarting(true)
-    setStartError('')
-    try {
-      const assessment = await generateAssessment()
-      setShowInstructions(false)
-      openExam(assessment)
-      refresh()
-    } catch (error) {
-      setStartError(
-        errorMessage(error, 'We could not start your assessment. Please try again.'),
-      )
-    } finally {
-      setStarting(false)
-    }
+  function startAssessment() {
+    if (needsStatusCheck || !overview.data?.can_start) return
+    return runStartOperation(async (signal, isCurrent) => {
+      setPhase('preparing')
+      const timer = window.setTimeout(() => {
+        if (isCurrent()) setPhase('slow')
+      }, 15000)
+      try {
+        const assessment = await generateAssessment(signal)
+        if (isCurrent()) acceptAssessment(assessment)
+      } catch (error) {
+        if (!isCurrent()) return
+        window.clearTimeout(timer)
+        if (!needsGenerationReconciliation(error)) {
+          setStartError(error?.generationFailed
+            ? error.message
+            : errorMessage(error, 'We could not start your assessment.'))
+          return
+        }
+        setNeedsStatusCheck(true)
+        setPhase('checking')
+        const latest = await recoverActiveAssessment(automaticCheckDelays, signal, isCurrent)
+        if (latest && isCurrent()) {
+          setStartError(recoveryFailureMessage(error))
+        }
+      } finally {
+        window.clearTimeout(timer)
+      }
+    })
   }
 
   async function resumeAssessment(assessmentId) {
@@ -247,7 +343,7 @@ function AssessmentWorkspace({ userId }) {
             overview={data}
             onStart={(event) => {
               instructionsOpener.current = event.currentTarget
-              setStartError('')
+              if (!needsStatusCheck) setStartError('')
               setShowInstructions(true)
             }}
             onResume={() => resumeAssessment(data.active_assessment_id)}
@@ -272,10 +368,12 @@ function AssessmentWorkspace({ userId }) {
         <AssessmentInstructions
           overview={data}
           openerRef={instructionsOpener}
-          starting={starting}
+            phase={phase}
+            needsStatusCheck={needsStatusCheck}
           error={startError}
           onCancel={() => setShowInstructions(false)}
           onStart={startAssessment}
+            onCheckStatus={checkAssessmentStatus}
         />
       )}
     </>
@@ -296,7 +394,7 @@ export default function Assessments() {
   return (
     <StudentLayout title="Assessments" student={identity}>
       <div className="assessments-page">
-        <AssessmentWorkspace userId={user?.id} />
+        <AssessmentWorkspace key={user?.id} userId={user?.id} />
       </div>
     </StudentLayout>
   )

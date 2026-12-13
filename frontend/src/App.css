@@ -4762,10 +4762,9 @@ a.resource-action,
 .assessment-generation {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.65rem;
-  min-height: 4.5rem;
-  padding: 0.85rem;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.75rem;
   border: 1px solid var(--color-border);
   border-radius: 0.75rem;
   background: var(--color-background-secondary);
@@ -4927,6 +4926,7 @@ a.resource-action,
   font-weight: 700;
 }
 .answer-option-text {
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .answer-option-text small {
@@ -5096,6 +5096,9 @@ a.resource-action,
   margin-top: 0;
 }
 @media (max-width: 420px) {
+  .assessment-dialog-body .assessment-facts {
+    grid-template-columns: 1fr;
+  }
   .assessment-card-action,
   .exam-actions .button,
   .results-actions .button {
