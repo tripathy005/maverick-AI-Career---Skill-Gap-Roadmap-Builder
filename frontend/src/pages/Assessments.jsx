@@ -1,17 +1,13 @@
-import { useEffect, useState } from 'react'
-import { BarChart3, CheckCircle2, Clock3, Target } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import AssessmentSkeleton from '../components/loading/AssessmentSkeleton.jsx'
-import {
-  ErrorState,
-  PageHeader,
-  SectionCard,
-} from '../components/portal/DashboardComponents.jsx'
+import { ErrorState } from '../components/portal/DashboardComponents.jsx'
 import {
   AssessmentHistory,
   AssessmentInstructions,
+  AssessmentPerformance,
   AssessmentResults,
-  AssessmentStatCard,
   AssessmentTabs,
   ExamInterface,
   ExamLoading,
@@ -28,6 +24,7 @@ import {
   useRefreshAssessmentData,
 } from '../hooks/useAssessments.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { useCurrentRoadmap } from '../hooks/useRoadmap.js'
 
 function errorMessage(error, fallback) {
   if (error?.code === 'ECONNABORTED') {
@@ -48,11 +45,6 @@ function firstUnanswered(assessment) {
   return index === -1 ? assessment.questions.length - 1 : index
 }
 
-function formatScore(value) {
-  if (value === null || value === undefined) return '—'
-  return `${Math.round(Number(value) * 10) / 10}%`
-}
-
 // Remaining seconds until the backend expiry time, ticking once a second while an exam is open.
 function useExamClock(expiresAt) {
   const [now, setNow] = useState(() => Date.now())
@@ -67,9 +59,10 @@ function useExamClock(expiresAt) {
 function AssessmentWorkspace({ userId }) {
   const overview = useAssessmentOverview(userId)
   const refresh = useRefreshAssessmentData(userId)
-  const [tab, setTab] = useState('Take Assessment')
+  const [tab, setTab] = useState('checkpoint')
   const [mode, setMode] = useState('overview')
   const [showInstructions, setShowInstructions] = useState(false)
+  const instructionsOpener = useRef(null)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
   const [loadingMessage, setLoadingMessage] = useState('')
@@ -80,6 +73,9 @@ function AssessmentWorkspace({ userId }) {
   const [examError, setExamError] = useState('')
   const [result, setResult] = useState(null)
   const seconds = useExamClock(mode === 'exam' ? exam?.expires_at : null)
+  const roadmap = useCurrentRoadmap(userId, {
+    enabled: mode === 'results' && Boolean(result?.checkpoint),
+  })
 
   function openExam(assessment) {
     setExam(assessment)
@@ -124,7 +120,8 @@ function AssessmentWorkspace({ userId }) {
         return
       }
       openExam(assessment)
-    } catch {
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not resume your assessment. Please try again.'))
       backToOverview()
     }
   }
@@ -135,7 +132,8 @@ function AssessmentWorkspace({ userId }) {
     try {
       setResult(await getAssessmentResult(assessmentId))
       setMode('results')
-    } catch {
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not load the result. Please try again.'))
       backToOverview()
     }
   }
@@ -191,8 +189,6 @@ function AssessmentWorkspace({ userId }) {
     setExamError('')
   }
 
-  if (overview.isPending) return <AssessmentSkeleton />
-  if (overview.isError) return <ErrorState onRetry={() => overview.refetch()} />
   if (mode === 'loading') return <ExamLoading message={loadingMessage} />
   if (mode === 'exam' && exam) {
     return (
@@ -216,86 +212,66 @@ function AssessmentWorkspace({ userId }) {
     )
   }
   if (mode === 'results' && result) {
-    return <AssessmentResults data={result} onBack={backToOverview} />
+    const checkpoint = roadmap.data?.target_role === result.target_role
+      ? roadmap.data.checkpoints.find((item) => item.checkpoint_id === result.checkpoint?.checkpoint_id)
+      : undefined
+    return (
+      <AssessmentResults
+        data={result}
+        checkpointProgress={roadmap.isFetching ? undefined : checkpoint}
+        progressUnavailable={!roadmap.isPending && !roadmap.isFetching}
+        onBack={backToOverview}
+      />
+    )
   }
 
   const data = overview.data
-  const stats = data.stats
-  const history = data.history || []
+  if (!data && overview.isError) return <ErrorState onRetry={() => overview.refetch()} />
+  if (!data) return <AssessmentSkeleton />
+
   return (
     <>
-      <PageHeader
-        eyebrow="Assessments"
-        title="Test your skills. Track your growth."
-        description="Evaluate your knowledge, identify skill gaps and prepare for your target career."
-        action={
-          <div className="learning-role-summary">
-            <span>Target role</span>
-            <strong>{data.target_role_label || 'Not set yet'}</strong>
-          </div>
-        }
-      />
-      <section className="assessment-stats-grid">
-        <AssessmentStatCard
-          icon={CheckCircle2}
-          label="Completed assessments"
-          value={stats.completed}
-          detail="Submitted assessments"
-        />
-        <AssessmentStatCard
-          icon={Target}
-          label="Average score"
-          value={formatScore(stats.average_score)}
-          detail="Across completed assessments"
-          tone="orange"
-        />
-        <AssessmentStatCard
-          icon={BarChart3}
-          label="Best score"
-          value={formatScore(stats.best_score)}
-          detail="Your highest result"
-        />
-        <AssessmentStatCard
-          icon={Clock3}
-          label="Pending assessments"
-          value={stats.in_progress}
-          detail="Started but not finished"
-          tone="orange"
-        />
-      </section>
-      <SectionCard title="Assessment catalogue" eyebrow="Explore ways to practice">
-        <AssessmentTabs
-          tab={tab}
-          onTab={setTab}
-          resultLabel={
-            tab === 'Assessment History'
-              ? `${history.length} assessment${history.length === 1 ? '' : 's'}`
-              : ''
-          }
-        />
-        {tab === 'Assessment History' ? (
+      <header className="assessment-page-head">
+        <h1>Checkpoint assessments</h1>
+        {data.target_role_label && <p>Target role <strong>{data.target_role_label}</strong></p>}
+      </header>
+      <div className="assessment-overview">
+        <AssessmentTabs tab={tab} onTab={setTab} />
+        <section
+          id="assessment-panel-checkpoint"
+          role="tabpanel"
+          aria-labelledby="assessment-tab-checkpoint"
+          hidden={tab !== 'checkpoint'}
+        >
+          <NextAssessmentCard
+            overview={data}
+            onStart={(event) => {
+              instructionsOpener.current = event.currentTarget
+              setStartError('')
+              setShowInstructions(true)
+            }}
+            onResume={() => resumeAssessment(data.active_assessment_id)}
+          />
+        </section>
+        <section
+          id="assessment-panel-history"
+          role="tabpanel"
+          aria-labelledby="assessment-tab-history"
+          hidden={tab !== 'history'}
+          tabIndex={0}
+        >
+          <AssessmentPerformance stats={data.stats} />
           <AssessmentHistory
-            records={history}
+            records={data.history || []}
             onView={viewResult}
             onResume={resumeAssessment}
           />
-        ) : (
-          <div className="assessment-card-grid">
-            <NextAssessmentCard
-              overview={data}
-              starting={starting}
-              onStart={() => {
-                setStartError('')
-                setShowInstructions(true)
-              }}
-              onResume={() => resumeAssessment(data.active_assessment_id)}
-            />
-          </div>
-        )}
-      </SectionCard>
+        </section>
+      </div>
       {showInstructions && (
         <AssessmentInstructions
           overview={data}
+          openerRef={instructionsOpener}
           starting={starting}
           error={startError}
           onCancel={() => setShowInstructions(false)}

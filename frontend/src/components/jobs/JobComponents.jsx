@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { getSafeApplicationUrl } from '../../utils/jobUrlValidation.js'
+import JobDescription from './JobDescription.jsx'
 
 export function JobStatCard({
   icon: Icon,
@@ -204,7 +205,7 @@ function CompanyLogo({ job }) {
   )
 }
 
-export function JobCard({ job, onSave, onDetails }) {
+export function JobCard({ job, saved, onSave, onDetails }) {
   const safeUrl = getSafeApplicationUrl(job.applicationUrl)
   return (
     <article className="job-card">
@@ -216,16 +217,16 @@ export function JobCard({ job, onSave, onDetails }) {
         </div>
         <button
           type="button"
-          className={`bookmark-button ${job.saved ? 'is-saved' : ''}`}
-          aria-pressed={job.saved}
+          className={`bookmark-button ${saved ? 'is-saved' : ''}`}
+          aria-pressed={saved}
           aria-label={
-            job.saved
+            saved
               ? `Remove ${job.title} from saved opportunities`
               : `Save ${job.title}`
           }
-          onClick={() => onSave(job.id)}
+          onClick={() => onSave(job)}
         >
-          <Bookmark aria-hidden="true" />
+          {saved ? <Check aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
         </button>
       </div>
       <div className="job-meta">
@@ -238,7 +239,7 @@ export function JobCard({ job, onSave, onDetails }) {
           <MapPin aria-hidden="true" /> {job.location}
         </span>
       </div>
-      <p className="job-description">{job.summary}</p>
+      <JobDescription description={job.description} preview />
       <div className="job-card-actions">
         <button
           type="button"
@@ -271,7 +272,7 @@ export function JobCard({ job, onSave, onDetails }) {
   )
 }
 
-export function JobDetails({ job, onClose, onSave }) {
+export function JobDetails({ job, saved, onClose, onSave }) {
   const safeUrl = getSafeApplicationUrl(job.applicationUrl)
   return (
     <div className="job-dialog-backdrop">
@@ -309,7 +310,7 @@ export function JobDetails({ job, onClose, onSave }) {
               <span key={item}>{item}</span>
             ))}
         </div>
-        <p className="job-full-description">{job.description}</p>
+        <JobDescription description={job.description} />
         {job.responsibilities.length > 0 && (
           <DetailList title="Responsibilities" items={job.responsibilities} />
         )}
@@ -345,15 +346,17 @@ export function JobDetails({ job, onClose, onSave }) {
         <div className="dialog-actions">
           <button
             type="button"
-            className="button button--secondary button--small"
-            onClick={() => onSave(job.id)}
+            className={`button button--secondary button--small ${saved ? 'job-save-button--saved' : ''}`}
+            aria-pressed={saved}
+            aria-describedby="job-bookmark-scope"
+            onClick={() => onSave(job)}
           >
-            {job.saved ? (
+            {saved ? (
               <Check aria-hidden="true" />
             ) : (
               <Bookmark aria-hidden="true" />
             )}{' '}
-            {job.saved ? 'Saved' : 'Save Opportunity'}
+            {saved ? 'Saved Opportunity' : 'Save Opportunity'}
           </button>
           {safeUrl ? (
             <a
@@ -374,6 +377,9 @@ export function JobDetails({ job, onClose, onSave }) {
             </button>
           )}
         </div>
+        <p className="job-bookmark-scope" id="job-bookmark-scope">
+          Bookmarks are kept for this tab session.
+        </p>
       </section>
     </div>
   )
@@ -441,7 +447,7 @@ export function JobsEmpty({ saved = false, noJobs = false, onClear }) {
       </h3>
       <p>
         {saved
-          ? 'Save an opportunity while exploring to find it here. Bookmarks remain in memory in this preview.'
+          ? 'Save an opportunity while exploring to find it here during this session.'
           : 'Try a broader search or clear one or more filters.'}
       </p>
       {!saved && (

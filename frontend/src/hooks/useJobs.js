@@ -10,19 +10,12 @@ const LABELS = {
   remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site', entry_level: 'Entry Level', experienced: 'Experienced',
 }
 
-const SHORT_DESCRIPTION_LENGTH = 160
 const MAX_SKILLS = 15
 
 // "unknown" (or missing) values are never shown to students.
 function label(value) {
   if (!value || value === 'unknown') return ''
   return LABELS[value] || value
-}
-
-function shortDescription(description) {
-  const flat = (description || '').replace(/•/g, '').replace(/\s+/g, ' ').trim()
-  if (flat.length <= SHORT_DESCRIPTION_LENGTH) return flat
-  return `${flat.slice(0, SHORT_DESCRIPTION_LENGTH).replace(/\s+\S*$/, '')}…`
 }
 
 function toRecord(job) {
@@ -42,13 +35,11 @@ function toRecord(job) {
     location,
     skills,
     description: job.description || 'No description provided.',
-    summary: shortDescription(job.description),
     responsibilities: job.responsibilities || [],
     qualifications: job.qualifications || [],
     salary,
     posted: job.relative_posted || (job.posted_at ? new Date(job.posted_at).toLocaleDateString() : 'Recently collected'),
     match: job.matched_skills ? Math.round((job.matched_skills.length / Math.max(skills.length, 1)) * 100) : null,
-    saved: false,
   }
 }
 

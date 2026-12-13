@@ -42,6 +42,10 @@ export function choicesFor(name, options, values) {
   return options[name] ?? []
 }
 
+export function profileChoiceLabel(name, values, options) {
+  return choicesFor(name, options, values).find((choice) => choice.value === values[name])?.label || values[name]
+}
+
 export function sectionValues(section, profile) {
   return Object.fromEntries(section.fields.map(({ name, type }) => [
     name, profile?.[name] ?? (type === 'boolean' ? false :

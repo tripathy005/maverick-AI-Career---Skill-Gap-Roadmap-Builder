@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
-  getCurrentUser,
   login as loginRequest,
   logout as logoutRequest,
-  refreshAccessToken,
   register as registerRequest,
+  restoreAuthSession,
 } from '../api/authService.js'
 import { queryClient } from '../services/queryClient.js'
 import {
-  clearAccessToken,
   expireSession,
   getSessionGeneration,
   isSessionChanging,
@@ -22,35 +20,52 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [error, setError] = useState(null)
   const operation = useRef(0)
+  const pendingRestore = useRef(null)
+  const verifiedAccount = useRef(null)
 
-  const restoreSession = useCallback(async () => {
+  const restoreSession = useCallback(() => {
     if (isSessionChanging()) return
+    const generation = getSessionGeneration()
+    if (pendingRestore.current?.generation === generation &&
+        pendingRestore.current.revision === operation.current) {
+      return pendingRestore.current.promise
+    }
     const revision = ++operation.current
     setStatus('initializing')
     setError(null)
-    const generation = getSessionGeneration()
     const isCurrent = () =>
       revision === operation.current && generation === getSessionGeneration()
-    try {
-      await refreshAccessToken()
-      if (!isCurrent()) return
-      const currentUser = await getCurrentUser()
-      if (!isCurrent()) return
-      setUser(currentUser)
-      setStatus('authenticated')
-    } catch (restoreError) {
-      if (!isCurrent()) return
-      clearAccessToken()
-      setUser(null)
-      setError(restoreError.status === 401 ? null : restoreError)
-      setStatus(restoreError.status === 401 ? 'unauthenticated' : 'unavailable')
-    }
+    const promise = restoreAuthSession(isCurrent)
+      .then((currentUser) => {
+        if (!isCurrent()) return
+        if (verifiedAccount.current !== null && verifiedAccount.current !== currentUser.id) queryClient.clear()
+        verifiedAccount.current = currentUser.id
+        setUser(currentUser)
+        setStatus('authenticated')
+      })
+      .catch((restoreError) => {
+        if (!isCurrent()) return
+        if (restoreError.status === 401 && ['refresh', 'identity'].includes(restoreError.authStage)) {
+          expireSession()
+          return
+        }
+        // Retain the access token and account cache for a safe verification retry.
+        // Protected routes still require the authenticated status.
+        setError(restoreError)
+        setStatus('unavailable')
+      })
+      .finally(() => {
+        if (pendingRestore.current?.promise === promise) pendingRestore.current = null
+      })
+    pendingRestore.current = { generation, revision, promise }
+    return promise
   }, [])
 
   useEffect(() => {
     const unsubscribe = subscribeToSessionChanges(
       () => {
         operation.current += 1
+        verifiedAccount.current = null
         queryClient.clear()
         setUser(null)
         setError(null)
@@ -81,11 +96,13 @@ export function AuthProvider({ children }) {
     try {
       const response = await loginRequest(payload)
       if (revision !== operation.current) throw new Error('The sign-in was superseded.')
+      verifiedAccount.current = response.user.id
       setUser(response.user)
       setStatus('authenticated')
       return response.user
     } catch (loginError) {
       if (revision === operation.current) {
+        verifiedAccount.current = null
         setError(loginError)
         setUser(null)
         setStatus('unauthenticated')
@@ -114,6 +131,7 @@ export function AuthProvider({ children }) {
       throw caughtError
     } finally {
       if (revision === operation.current) {
+        verifiedAccount.current = null
         queryClient.clear()
         setUser(null)
         setStatus('unauthenticated')

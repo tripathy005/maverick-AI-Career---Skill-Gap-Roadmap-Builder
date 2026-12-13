@@ -59,6 +59,21 @@ confirm Render allows the exact Vercel origin in both Django origin lists.
 Cross-site browser cookie restrictions may require approved same-site custom
 domains for the frontend and API.
 
+### Session restoration
+
+Startup restores the session through CSRF bootstrap, a single refresh exchange,
+and current-user verification before checking onboarding. Temporary network
+errors and HTTP 5xx responses can trigger two additional attempts on the CSRF
+and current-user reads, with delays of 750 ms and 1,750 ms. Each read has a
+20-second timeout. The refresh POST has its own 20-second timeout and is never
+automatically replayed, because Django may already have rotated the cookie.
+
+Use Try Again on the recovery screen after a temporary failure. If Django
+already issued an access token, the app first retries current-user verification.
+For a hosted incident, capture the failing request path, status or network
+error, duration, and any support reference shown. Match the timestamp or
+request ID in Vercel and Render logs. Keep cookies, request bodies, and
+authorization headers out of shared diagnostics.
 For the proxy, leave `AUTH_COOKIE_DOMAIN` and `CSRF_COOKIE_DOMAIN` unset on
 Render so cookies remain host-only for the browser's Vercel origin. Keep
 `DJANGO_CSRF_TRUSTED_ORIGINS` set to the exact Vercel HTTPS origin and retain

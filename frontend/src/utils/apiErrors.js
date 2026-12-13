@@ -48,3 +48,13 @@ export function getAuthErrorMessage(error) {
     return 'We could not reach the service. Check your connection and try again.'
   return error.message || 'We could not complete the request. Please try again.'
 }
+
+export function getSessionRestoreErrorMessage(error) {
+  if (error?.kind === 'csrf') return 'The session security check failed.'
+  if (error?.status === 403 || error?.status === 401) return 'The service refused to verify this session.'
+  if (error?.status === 429) return 'Too many session checks. Wait before trying again.'
+  if (error?.code === 'ECONNABORTED' || error?.code === 'ETIMEDOUT') return 'The session check took too long.'
+  if (error?.code === 'ERR_NETWORK') return 'We could not reach the sign-in service. Check your connection.'
+  if (error?.status >= 500) return 'The sign-in service is temporarily unavailable.'
+  return 'The sign-in service returned an unexpected response.'
+}

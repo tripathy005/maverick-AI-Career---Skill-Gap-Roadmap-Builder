@@ -179,7 +179,7 @@ export function AssessmentChart({
             />
           ))}
         </div>
-        <div className="chart-x-axis" aria-hidden="true">
+        <div className={`chart-x-axis ${data.length > 4 ? 'chart-x-axis--dense' : ''}`} aria-hidden="true">
           {data.map((item, index) => <span key={`${item.label}-${index}`}>{item.label}</span>)}
         </div>
       </div>
