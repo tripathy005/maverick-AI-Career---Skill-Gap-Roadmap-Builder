@@ -60,6 +60,8 @@ Limit response (HTTP 429):
 - **Prompt:** the system prompt lives in `prompts.py` with version `assessment-v1`. Student data goes in a separate user message as a JSON object, and the model is told to treat it as data only.
 - **Data minimization:** the prompt includes role, domain, qualification and specialization, experience, objective, skills with self-reported proficiency, tools, self-declared certifications, previous scores, weak skills and recent question texts. It excludes name, email, college and project descriptions. Prompts and answer keys are never logged.
 
+Question skills use the learning-resource vocabulary. The prompt (version `assessment-v2`) lists `allowed_skills`, which are the student's canonical skills plus their role and domain skills, and `supporting_skills`, such as Problem Solving. The validator maps names like "Python Fundamentals" to `Python` and rejects unknown skills. Submitted answers feed the per-skill learning stages described in [LEARNING_RESOURCES.md](LEARNING_RESOURCES.md).
+
 The profile has no separate soft-skills or "currently learning" field. Beginner-level skill entries are sent as `skills_currently_learning`.
 
 ## API

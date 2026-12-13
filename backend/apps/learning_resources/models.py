@@ -157,3 +157,20 @@ class SearchSubscription(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["profile", "request"], name="learning_unique_search_subscription")]
+
+
+class TopicPlan(models.Model):
+    """Cached AI-planned next topics for one (role, skill, level), shared by every matching student."""
+
+    role = models.CharField(max_length=64)
+    skill = models.CharField(max_length=80)
+    level = models.CharField(max_length=16)
+    topics = models.JSONField(default=list)
+    ai_model = models.CharField(max_length=120)
+    prompt_version = models.CharField(max_length=32)
+    generated_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["role", "skill", "level"], name="topic_plan_unique_key"),
+        ]

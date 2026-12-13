@@ -29,8 +29,47 @@ Set `APIFY_API_TOKEN` in the ignored backend `.env`. Keep the existing Django an
 | `LEARNING_RESOURCE_MIN_VIDEOS`, `LEARNING_RESOURCE_MIN_COURSES` | 5 each |
 | `LEARNING_RESOURCE_SEARCH_USER_LIMIT` | 3 new request subscriptions per user per rolling 24 hours |
 | `LEARNING_RESOURCE_SEARCH_GLOBAL_LIMIT` | 20 new or currently active collection jobs over a rolling 24-hour admission window |
+| `LEARNING_TOPIC_MAX_AI_CALLS` | 10 AI calls per refresh, each covering up to 8 (role, skill, level) combinations |
+| `LEARNING_TOPIC_TIMEOUT_SECONDS` | 300, the total time budget for topic planning |
+| `LEARNING_TOPIC_TTL_DAYS` | 7, after which cached topics are regenerated |
 
 Learning resources are stored only in PostgreSQL. Nothing from this pipeline is written to S3, which is reserved for user-uploaded files (resumes and certificates). Collection publishes relevant partial coverage and retains an earlier sufficient personalized result for the same role.
+
+## Daily refresh: assessment stages and AI topic planning
+
+`refresh_learning_resources` (without `--dry-run` or `--check-config`) runs four steps:
+
+1. **Skill stages, with no AI.** `apps/assessments/skill_stages.py` reads each eligible student's answers from their 10 most recent completed assessments for their current role, and stores one `SkillStage` row per skill.
+   - Difficulty levels 1–3 count as beginner, 4–6 as intermediate and 7–10 as advanced.
+   - A level counts as mastered at 70% or more correct with at least 3 answers at that level. The stage is then the next level up, so a student who aced Python basics gets intermediate Python resources.
+   - A skill is marked weak below 50% overall, and weak skills are searched first.
+   - Skills with fewer than 3 answers keep the self-reported onboarding level.
+   - Stages describe what to learn next. They are not proof of mastery.
+2. **AI topics.** For each distinct (role, skill, level) among the students' top 5 skills, `topics.py` asks OpenRouter for 2–5 next topics, for example Python at intermediate → `decorators`, `generators`, `asyncio basics`.
+   - Up to 8 combinations are sent per AI call, with at most `LEARNING_TOPIC_MAX_AI_CALLS` calls within `LEARNING_TOPIC_TIMEOUT_SECONDS`.
+   - Each topic must be 1–5 plain words, with no URLs, quotes, colons or search operators, and not just the skill name.
+   - Results are cached in `TopicPlan` and shared by every student at the same stage. They are refreshed after `LEARNING_TOPIC_TTL_DAYS`.
+   - Failures keep the previous cache. If the AI is unavailable, collection continues with the standard templates.
+3. **Queries.** `personalization.plan_for` places cached topics into the fixed templates, for example `site:youtube.com/watch Python decorators intermediate tutorial` and `site:udemy.com/course Python decorators intermediate course`. The AI never writes queries, so the site allowlists, query budget and query sharing are unchanged. Skills without topics use the original templates.
+4. **Collection.** The existing Apify collection, publishing and per-student ranking are unchanged. Ranking now uses the demonstrated level when one exists.
+
+Use `--skip-ai-topics` to run without AI calls. Dry runs neither refresh stages nor call the AI. On-demand search requests reuse the stored stages and cached topics.
+
+Assessment questions are tagged with the same skill names. The assessment prompt receives `allowed_skills`, and the server maps or rejects any other skill names, so assessment results line up with search planning.
+
+### Scheduling at 06:00 IST
+
+The repository contains no scheduler. The recommended setup, which needs team approval because it adds a paid Render service, is a **Render Cron Job**:
+
+| Setting | Value |
+| --- | --- |
+| Root directory | `backend` |
+| Build command | `pip install -r requirements.txt` |
+| Command | `python manage.py refresh_learning_resources && python manage.py process_learning_resource_requests` |
+| Schedule | `30 0 * * *` (00:30 UTC = 06:00 IST) |
+| Environment | The same values as the web service: `DATABASE_URL`, `DJANGO_SETTINGS_MODULE`, `DJANGO_SECRET_KEY`, `APIFY_API_TOKEN`, `OPENROUTER_API_KEY` and the other `OPENROUTER_*` and `LEARNING_*` settings |
+
+The cron job runs outside the web request, so gunicorn's request timeout doesn't apply.
 
 ## PowerShell setup and testing
 

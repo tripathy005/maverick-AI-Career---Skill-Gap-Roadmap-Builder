@@ -1,6 +1,9 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError
 
+import logging
+
+from apps.assessments.skill_stages import refresh_skill_stages
 from apps.onboarding.options import DOMAIN_ROLES
 from common.dataset_storage import DatasetStorageError
 
@@ -8,6 +11,7 @@ from ...collection import check_plan_budget, eligible_profiles, execute_collecti
 from ...personalization import plan_for
 from ...requests import settle_covered_requests
 from ...storage import configured_storage
+from ...topics import ensure_topic_plans
 from ...provider import ApifyGoogleSearch, CollectionConfig, CollectionError
 
 
@@ -21,6 +25,10 @@ class Command(BaseCommand):
         parser.add_argument("--user-id", type=int, help="Collect and publish for one account only.")
         parser.add_argument("--career-domain", help="Limit collection to an onboarding career domain.")
         parser.add_argument("--job-role", help="Limit collection to a target role within --career-domain.")
+        parser.add_argument(
+            "--skip-ai-topics", action="store_true",
+            help="Do not call the AI topic planner; use cached topics or the standard query templates.",
+        )
 
     def handle(self, *args, **options):
         user_id = options["user_id"]
@@ -44,9 +52,11 @@ class Command(BaseCommand):
                 fallback = set(query_terms(plans, "fallback")) - initial
                 self.stdout.write(
                     f"Dry run: {len(profiles)} eligible profiles, {len(initial)} initial queries, "
-                    f"up to {len(fallback)} fallback queries, capped at {config.max_queries} total."
+                    f"up to {len(fallback)} fallback queries, capped at {config.max_queries} total. "
+                    "Skill stages and AI topics are not refreshed in a dry run."
                 )
                 return
+            self.prepare_plans(profiles, skip_ai=options["skip_ai_topics"])
             run = execute_collection(
                 profiles, config, configured_storage(),
                 ApifyGoogleSearch, isolated=isolated,
@@ -63,3 +73,18 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Published dataset {run.pk} for {len(profiles)} profiles."))
         if lacking:
             self.stdout.write(self.style.WARNING(f"{lacking} profiles had insufficient relevant resources."))
+
+    def prepare_plans(self, profiles, *, skip_ai):
+        """Steps 1-2 of the daily refresh: assessment skill stages, then cached AI topic plans."""
+        written = refresh_skill_stages(profiles)
+        self.stdout.write(f"Updated {written} assessment skill stages for {len(profiles)} profiles.")
+        if skip_ai:
+            self.stdout.write("AI topic planning skipped (--skip-ai-topics).")
+            return
+        try:
+            stats = ensure_topic_plans([plan_for(profile) for profile in profiles])
+        except Exception:  # topic planning must never block resource collection
+            logging.getLogger("maverick.learning_topics").exception("Topic planning failed unexpectedly.")
+            self.stdout.write(self.style.WARNING("AI topic planning failed; using standard query templates."))
+            return
+        self.stdout.write(stats.summary())

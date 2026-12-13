@@ -10,11 +10,18 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.ai_engine.openrouter import OpenRouterClient, OpenRouterError
+from apps.learning_resources.personalization import profile_skill_levels
 from apps.onboarding import options as onboarding_options
 from apps.onboarding.models import OnboardingProfile
 
 from . import policy
-from .constants import DIFFICULTY_ALGORITHM_VERSION, PROMPT_VERSION, QUESTION_COUNT
+from .constants import (
+    DIFFICULTY_ALGORITHM_VERSION,
+    MAX_ALLOWED_SKILLS,
+    PROMPT_VERSION,
+    QUESTION_COUNT,
+    SUPPORTING_SKILLS,
+)
 from .dedup import find_duplicates
 from .models import Assessment, AssessmentQuestion, GenerationLease, StudentAnswer
 from .prompts import build_messages, response_json_schema
@@ -92,6 +99,11 @@ def release_lease(student, token):
 
 # ---------------------------------------------------------------- AI context
 
+def allowed_skills(profile):
+    """Canonical skill names (same vocabulary as learning-resource search) for question tagging."""
+    return list(profile_skill_levels(profile))[:MAX_ALLOWED_SKILLS]
+
+
 def build_student_context(profile, plan, role, previous_texts):
     """Minimized, untrusted student data. No name, email, college or free-text project descriptions."""
     labels = {
@@ -135,6 +147,8 @@ def build_student_context(profile, plan, role, previous_texts):
             {"difficulty_level": item.difficulty_level, "score_percentage": float(item.result.score_percentage)}
             for item in completed if hasattr(item, "result")
         ],
+        "allowed_skills": allowed_skills(profile),
+        "supporting_skills": list(SUPPORTING_SKILLS),
         "weak_skills": [skill for skill, _ in wrong.most_common(5)],
         "previous_questions": [text[:PROMPT_TEXT_CHARS] for text in previous_texts[:PROMPT_PREVIOUS_QUESTIONS]],
     }
@@ -191,7 +205,9 @@ def _generate_with_lease(student, profile, role, timeout):
         if monotonic() >= deadline - 2:
             break
         try:
-            payload = client.chat_json(build_messages(context), json_schema=response_json_schema(), deadline=deadline)
+            payload = client.chat_json(
+                build_messages(context), json_schema=response_json_schema(context["allowed_skills"]), deadline=deadline,
+            )
         except OpenRouterError as error:
             logger.warning("Assessment generation provider failure.", extra={"ai_error": error.code, "attempt": attempt})
             if error.code == "malformed_json" or (error.code == "invalid_response" and monotonic() < deadline - 5):
@@ -202,7 +218,9 @@ def _generate_with_lease(student, profile, role, timeout):
                 503,
             ) from None
         try:
-            candidates = validate_assessment(payload, requested_difficulty=plan.level)
+            candidates = validate_assessment(
+                payload, requested_difficulty=plan.level, allowed_skills=context["allowed_skills"],
+            )
         except InvalidAssessment as error:
             logger.warning("AI assessment failed validation.", extra={"reason": str(error), "attempt": attempt})
             continue

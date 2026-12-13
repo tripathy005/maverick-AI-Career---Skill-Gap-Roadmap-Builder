@@ -155,3 +155,33 @@ class GenerationLease(models.Model):
     student = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     token = models.UUIDField()
     expires_at = models.DateTimeField()
+
+
+class SkillStage(models.Model):
+    """Assessment-demonstrated learning stage for one skill, recomputed by the daily refresh.
+
+    `level` is the level to learn next (not a certification of mastery). It is derived only
+    from submitted assessment answers and replaces the self-reported level in search planning.
+    """
+
+    class Level(models.TextChoices):
+        BEGINNER = "beginner", "Beginner"
+        INTERMEDIATE = "intermediate", "Intermediate"
+        ADVANCED = "advanced", "Advanced"
+
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="skill_stages")
+    target_role = models.CharField(max_length=64)
+    skill = models.CharField(max_length=80)
+    level = models.CharField(max_length=16, choices=Level.choices)
+    mastered_level = models.CharField(max_length=16, choices=Level.choices, blank=True)
+    weak = models.BooleanField(default=False)
+    questions_answered = models.PositiveIntegerField()
+    correct_answers = models.PositiveIntegerField()
+    computed_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["skill"]
+        constraints = [
+            models.UniqueConstraint(fields=["student", "skill"], name="skill_stage_unique_student_skill"),
+        ]
+        indexes = [models.Index(fields=["student", "target_role"], name="skill_stage_student_role")]

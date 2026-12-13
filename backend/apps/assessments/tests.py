@@ -27,6 +27,7 @@ from .prompts import SYSTEM_PROMPT, build_messages
 from .validation import InvalidAssessment, validate_assessment
 
 User = get_user_model()
+SKILLS = ["Python", "Docker", "Django", "REST APIs"]
 TOPICS = [
     "decorators", "generators", "indexing", "transactions", "caching", "pagination", "serialization",
     "migrations", "concurrency", "authentication", "logging", "testing",
@@ -37,7 +38,7 @@ def make_payload(level=1, seed=1, correct="B", count=10, **metadata):
     questions = [
         {
             "question_number": index + 1,
-            "skill": f"Skill {index % 4}",
+            "skill": SKILLS[index % len(SKILLS)],
             "difficulty_level": level,
             "question_type": "scenario",
             "question_text": f"Scenario {seed}x{index}: which approach handles {TOPICS[index]} for ticket {seed * 100 + index}?",
@@ -153,7 +154,7 @@ class GenerationTests(AssessmentApiBase):
         self.assertNotIn("correct_answer", detail.content.decode())
         self.assertNotIn("Because ", detail.content.decode())
         assessment = Assessment.objects.get()
-        self.assertEqual((assessment.ai_model, assessment.prompt_version), ("test/model:free", "assessment-v1"))
+        self.assertEqual((assessment.ai_model, assessment.prompt_version), ("test/model:free", "assessment-v2"))
         self.assertEqual(assessment.questions.filter(correct_answer="B").count(), 10)
 
     def test_onboarding_required(self):

@@ -50,12 +50,17 @@ class ProfilePlan:
     fallback: tuple
     prefer_projects: bool = False
     short_preparation: bool = False
+    role_key: str = ""
+    # (skill, level) pairs that drive the initial searches, in priority order.
+    selected: tuple = ()
 
 
-def plan_for(profile):
-    role = dict(DOMAIN_ROLES.get(profile.career_domain, ())).get(profile.target_job_role)
-    if not role:
-        return ProfilePlan("", {}, (), ())
+def profile_skill_levels(profile):
+    """Ordered {canonical skill term: self-reported level} for a profile's role.
+
+    Shared by the learning-resource planner and the assessment prompt, so assessment
+    question skills use the same names as search planning.
+    """
     skills = {}
     for entry in sorted(profile.knowledge.all(), key=lambda item: (item.category, item.normalized_name)):
         term = TECHNICAL_TERMS.get(query_key(entry.name))
@@ -65,9 +70,49 @@ def plan_for(profile):
         term = TECHNICAL_TERMS.get(query_key(name))
         if term:
             skills.setdefault(term, "beginner")
-    for term in (*ROLE_SKILLS.get(profile.target_job_role, ()), *DOMAIN_SKILLS[profile.career_domain]):
+    for term in (*ROLE_SKILLS.get(profile.target_job_role, ()), *DOMAIN_SKILLS.get(profile.career_domain, ())):
         skills.setdefault(term, "beginner")
+    return skills
+
+
+def apply_skill_stages(profile, skills):
+    """Replace self-reported levels with assessment-demonstrated levels where evidence exists.
+
+    Weak skills (low assessment accuracy) move to the front so they are searched first.
+    """
+    from apps.assessments.models import SkillStage
+
+    stages = {
+        stage.skill: stage
+        for stage in SkillStage.objects.filter(student_id=profile.user_id, target_role=profile.target_job_role)
+    }
+    if not stages:
+        return skills
+    for term, stage in stages.items():
+        if term in skills:
+            skills[term] = stage.level
+    weak = [term for term in skills if term in stages and stages[term].weak]
+    return {term: skills[term] for term in (*weak, *(term for term in skills if term not in weak))}
+
+
+def topic_lookup(role_key, selected):
+    from .models import TopicPlan
+
+    if not role_key or not selected:
+        return {}
+    rows = TopicPlan.objects.filter(role=role_key, skill__in=[term for term, _ in selected]).only(
+        "skill", "level", "topics",
+    )
+    return {(row.skill, row.level): list(row.topics) for row in rows if row.topics}
+
+
+def plan_for(profile):
+    role = dict(DOMAIN_ROLES.get(profile.career_domain, ())).get(profile.target_job_role)
+    if not role:
+        return ProfilePlan("", {}, (), ())
+    skills = apply_skill_stages(profile, profile_skill_levels(profile))
     selected = list(skills.items())[:5]
+    topics = topic_lookup(profile.target_job_role, selected)
     focused = "project" if profile.career_objective in {"internship", "first_job", "career_switch"} else "tutorial"
     pace = "quick" if profile.preparation_duration == "1_month" else "practical"
 
@@ -76,6 +121,22 @@ def plan_for(profile):
     for index, (term, level) in enumerate(selected):
         site = COURSE_SITES[index % len(COURSE_SITES)]
         next_site = COURSE_SITES[(index + 1) % len(COURSE_SITES)]
+        planned = topics.get((term, level), [])
+        if planned:
+            # AI-planned next topics (validated and cached). The skill term stays in every query
+            # so results still match the skill during ranking.
+            initial.extend((
+                Search("video", f"site:youtube.com/watch {term} {planned[0]} {level} tutorial"),
+                Search("course", f"site:{site} {term} {planned[0]} {level} course"),
+            ))
+            second = planned[1] if len(planned) > 1 else None
+            fallback.extend((
+                Search("video", f"site:youtube.com/watch {term} {second} {level} tutorial" if second
+                       else f"site:youtube.com/watch {term} {role} {level} tutorial"),
+                Search("course", f"site:{next_site} {term} {second} {level} course" if second
+                       else f"site:{next_site} {term} {level} course"),
+            ))
+            continue
         initial.extend((
             Search("video", f"site:youtube.com/watch {term} {role} {level} tutorial"),
             Search("course", f"site:{site} {term} {level} course"),
@@ -89,4 +150,7 @@ def plan_for(profile):
             Search("video", f"site:youtube.com/watch {term} {level} tutorial"),
             Search("course", f"site:coursera.org/learn {term} {level} course"),
         ))
-    return ProfilePlan(role, skills, tuple(initial), tuple(fallback), focused == "project", pace == "quick")
+    return ProfilePlan(
+        role, skills, tuple(initial), tuple(fallback), focused == "project", pace == "quick",
+        role_key=profile.target_job_role, selected=tuple(selected),
+    )

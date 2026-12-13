@@ -1,4 +1,5 @@
 """Strict server-side validation of AI-generated assessments. Nothing is saved unless this passes."""
+import re
 from unicodedata import category
 
 from .constants import (
@@ -10,6 +11,7 @@ from .constants import (
     OPTION_KEYS,
     QUESTION_COUNT,
     QUESTION_TYPES,
+    SUPPORTING_SKILLS,
 )
 from .dedup import fingerprint, normalize
 
@@ -40,8 +42,30 @@ def _integer(value, name):
     return value
 
 
-def validate_assessment(payload, *, requested_difficulty):
-    """Return a list of 10 clean question dicts ordered by question_number, or raise InvalidAssessment."""
+def canonical_skill(raw, allowed_skills):
+    """Map a model-supplied skill onto the backend's skill vocabulary.
+
+    Exact (case-insensitive) matches win. Otherwise the longest allowed skill that appears as a
+    whole term inside the text is used, so "Python Fundamentals" becomes "Python".
+    """
+    key = " ".join(raw.split()).casefold()
+    lookup = {skill.casefold(): skill for skill in (*allowed_skills, *SUPPORTING_SKILLS)}
+    if key in lookup:
+        return lookup[key]
+    matches = [
+        skill for skill in allowed_skills
+        if re.search(rf"(?<![\w+#]){re.escape(skill.casefold())}(?![\w+#])", key)
+    ]
+    if not matches:
+        raise InvalidAssessment("A question skill is not one of the allowed skills.")
+    return max(matches, key=len)
+
+
+def validate_assessment(payload, *, requested_difficulty, allowed_skills=None):
+    """Return a list of 10 clean question dicts ordered by question_number, or raise InvalidAssessment.
+
+    When `allowed_skills` is given, every question's skill is mapped onto that vocabulary.
+    """
     if not isinstance(payload, dict) or set(payload) != {"assessment_metadata", "questions"}:
         raise InvalidAssessment("Unexpected top-level keys.")
     metadata = payload["assessment_metadata"]
@@ -89,9 +113,12 @@ def validate_assessment(payload, *, requested_difficulty):
         if digest in fingerprints:
             raise InvalidAssessment("Duplicate question within the assessment.")
         fingerprints.add(digest)
+        skill = " ".join(_text(item["skill"], "skill", MAX_SKILL_LENGTH).split())
+        if allowed_skills:
+            skill = canonical_skill(skill, allowed_skills)
         cleaned.append({
             "question_number": number,
-            "skill": " ".join(_text(item["skill"], "skill", MAX_SKILL_LENGTH).split()),
+            "skill": skill,
             "difficulty_level": requested_difficulty,
             "question_type": item["question_type"],
             "question_text": question_text,

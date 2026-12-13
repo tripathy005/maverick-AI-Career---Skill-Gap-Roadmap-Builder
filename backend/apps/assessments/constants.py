@@ -4,7 +4,10 @@ MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 10
 
 DIFFICULTY_ALGORITHM_VERSION = "linear-v1"
-PROMPT_VERSION = "assessment-v1"
+PROMPT_VERSION = "assessment-v2"
+# Allowed for the one "supporting knowledge" question; not mapped to searchable skills.
+SUPPORTING_SKILLS = ("Problem Solving", "Debugging", "Software Engineering Practices", "System Design", "Communication")
+MAX_ALLOWED_SKILLS = 25
 ASSESSMENT_TYPE = "career_growth"
 
 DIFFICULTY_LEVELS = {

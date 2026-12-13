@@ -1,7 +1,15 @@
 """Centralized assessment prompt. Student data goes in a separate message as JSON data only."""
 import json
 
-from .constants import ASSESSMENT_TYPE, DIFFICULTY_LEVELS, OPTION_KEYS, PROMPT_VERSION, QUESTION_COUNT, QUESTION_TYPES
+from .constants import (
+    ASSESSMENT_TYPE,
+    DIFFICULTY_LEVELS,
+    OPTION_KEYS,
+    PROMPT_VERSION,
+    QUESTION_COUNT,
+    QUESTION_TYPES,
+    SUPPORTING_SKILLS,
+)
 
 SYSTEM_PROMPT = """You are the AI Assessment Engine of Maverick, an intelligent career-growth and skill-assessment platform.
 
@@ -36,6 +44,7 @@ Levels:
 Increase complexity through reasoning, application, technical depth and scenario complexity, not by making questions longer. Do not use obscure trivia as a substitute for difficulty. At level 10, create fresh questions with different scenarios and deeper reasoning.
 
 D. SKILL COVERAGE
+Every question's "skill" must be copied exactly from allowed_skills in the student context. The single supporting-knowledge question may instead use one of supporting_skills. Never invent other skill names.
 Distribute the 10 questions across the student's target-role skills. Prefer: 3 core technical skills, 3 practical application, 2 problem-solving, 1 role-specific scenario, 1 supporting knowledge or relevant soft skill. Adjust when the role requires it, but always return exactly 10 questions. Give extra attention to weak_skills when provided. Each question must name the skill it evaluates. Do not test the same narrow concept twice.
 
 E. QUESTION QUALITY
@@ -68,7 +77,7 @@ Schema:
 The questions array must contain exactly 10 items numbered 1 to 10."""
 
 
-def response_json_schema():
+def response_json_schema(allowed_skills=None):
     """JSON schema sent as structured-output constraint when the model supports it."""
     question = {
         "type": "object",
@@ -79,7 +88,8 @@ def response_json_schema():
         ],
         "properties": {
             "question_number": {"type": "integer", "minimum": 1, "maximum": QUESTION_COUNT},
-            "skill": {"type": "string"},
+            "skill": {"type": "string", "enum": [*allowed_skills, *SUPPORTING_SKILLS]} if allowed_skills
+            else {"type": "string"},
             "difficulty_level": {"type": "integer", "minimum": 1, "maximum": 10},
             "question_type": {"type": "string", "enum": [value for value, _ in QUESTION_TYPES]},
             "question_text": {"type": "string"},
