@@ -187,11 +187,14 @@ class PipelineTests(TestCase):
         self.assertEqual(payload["maxPagesPerQuery"], 1)
         self.assertEqual(payload["aiModeSearch"], {"enableAiMode": False})
         self.assertEqual(payload["websiteContentScraper"], {"enable": False})
-        self.assertEqual(options["maxTotalChargeUsd"], ["0.1250"])
+        # Apify rejects a per-run ceiling below $0.50 for this Actor, so the ceiling is raised to that
+        # minimum; actual cost stays bounded by one results page per query.
+        self.assertEqual(options["maxTotalChargeUsd"], ["0.50"])
         self.assertEqual(self.apify.queries[0][0].get_header("Authorization"), "Bearer test-token")
         videos = self.recommendations(self.backend, "learning-videos", skill="python", difficulty="intermediate")
         all_videos = self.recommendations(self.backend, "learning-videos")
-        courses = self.recommendations(self.designer, "learning-courses", pricing="unknown")
+        # Udemy courses without pricing evidence in their text default to paid.
+        courses = self.recommendations(self.designer, "learning-courses", pricing="paid")
         self.assertEqual(videos["count"], 5)
         self.assertTrue(all(item["availability"] == "unknown" and item["channel"] is None for item in videos["results"]))
         self.assertEqual(len({item["id"] for item in videos["results"]}), 5)

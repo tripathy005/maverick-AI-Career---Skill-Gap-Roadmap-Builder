@@ -9,19 +9,28 @@ from drf_spectacular.utils import extend_schema
 
 from apps.onboarding.models import OnboardingProfile
 
+from .background import start_collection_in_background
 from .collection import coverage, pool_snapshots, select_for_profile, snapshot_candidate
-from .models import CollectionRun, ProfilePublication, ProfileResult, SearchSubscription
+from .models import (
+    CollectionRequest,
+    CollectionRun,
+    ProfilePublication,
+    ProfileResult,
+    Resource,
+    SearchSubscription,
+)
 from .normalization import COURSE_PATHS
 from .personalization import TECHNICAL_TERMS, plan_for
 from .provider import CollectionError, CoverageTargets, query_key
 from .requests import ACTIVE, latest_subscription, request_status, subscribe
 from .serialization import represent_resource
+from .student_activity import ACTIONS, apply_action, library, state_fields, states_for
 
 FILTERS = {
     "difficulty": {"beginner", "intermediate", "advanced", "unknown"},
     "pricing": {"free", "paid", "unknown"},
     "platform": {"youtube", *(platform for platform, _ in COURSE_PATHS.values())},
-    "resource_type": {"video", "playlist", "course", "certification", "project"},
+    "resource_type": {"video", "playlist", "one_shot", "course", "certification", "project"},
 }
 
 
@@ -74,6 +83,7 @@ def matches_filters(item, kind, params, skill):
     return resource_type is None or {
         "video": item["type"] == "video" and item["format"] != "playlist",
         "playlist": item["format"] == "playlist",
+        "one_shot": item["format"] == "one_shot",
         "course": item["type"] == "course",
         "certification": item.get("certification_related"),
         "project": item.get("project_based"),
@@ -110,9 +120,10 @@ class RecommendationView(ResourceView):
             run__status=CollectionRun.Status.INCOMPLETE,
         ).exists()
         status = ("insufficient_resources" if attempted else "pending") if insufficient else "available"
+        states = states_for(request.user, [resource.pk for resource, _, _, _ in rows])
         items = []
         for row in rows:
-            item = represent_resource(*row)
+            item = {**represent_resource(*row), **state_fields(states.get(row[0].pk))}
             if matches_filters(item, self.kind, params, skill):
                 items.append(item)
         paginator = PageNumberPagination()
@@ -148,6 +159,8 @@ class SearchView(ResourceView):
             raise
         if subscription is None:
             return RecommendationView().get(request)
+        # Collect now in the background instead of waiting for the daily refresh.
+        start_collection_in_background()
         return Response({"success": True, **request_status(subscription)}, status=202)
 
 
@@ -158,4 +171,29 @@ class SearchStatusView(ResourceView):
         ).select_related("request").first()
         if subscription is None:
             raise NotFound()
+        if subscription.request.status == CollectionRequest.Status.PENDING:
+            start_collection_in_background()  # picks up requests queued while nothing was running
         return Response({"success": True, **request_status(subscription)})
+
+
+class LibraryView(ResourceView):
+    """The student's Continue learning and Saved lists, plus counts. Kept across daily refreshes."""
+
+    def get(self, request):
+        return Response({"success": True, **library(request.user)})
+
+
+class ActivityView(ResourceView):
+    """save / unsave / start (Start learning or Continue) / complete for one resource."""
+
+    def post(self, request, resource_id):
+        action = request.data.get("action") if isinstance(request.data, dict) else None
+        if set(request.data) != {"action"} or action not in ACTIONS:
+            raise ValidationError({"action": [f"Use one of: {', '.join(ACTIONS)}."]})
+        resource = Resource.objects.filter(pk=resource_id, latest_snapshot__isnull=False).first()
+        if resource is None:
+            raise NotFound()
+        state = apply_action(request.user, resource, action)
+        return Response({
+            "success": True, "resource_id": str(resource.pk), "url": resource.url, **state_fields(state),
+        })

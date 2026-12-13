@@ -167,14 +167,25 @@ def rank_candidates(plan, candidates, kind):
     return ordered
 
 
+def mix_free_and_paid(courses):
+    """Alternate free and other (paid/unknown) courses, each group in its own rank order, so the
+    Learning Hub always shows both categories when both were collected."""
+    free = [entry for entry in courses if entry[0].metadata.get("pricing") == "free"]
+    others = [entry for entry in courses if entry[0].metadata.get("pricing") != "free"]
+    mixed = []
+    for index in range(max(len(free), len(others))):
+        mixed.extend(group[index] for group in (others, free) if index < len(group))
+    return mixed
+
+
 def select_for_profile(plan, candidates, config):
     candidates = {candidate.url: candidate for candidate in candidates}
     videos = rank_candidates(plan, candidates, "video")
-    courses = rank_candidates(plan, candidates, "course")
+    courses = mix_free_and_paid(rank_candidates(plan, candidates, "course"))
     individual = [entry for entry in videos if entry[0].metadata["format"] != "playlist"]
     playlists = [entry for entry in videos if entry[0].metadata["format"] == "playlist"]
     return {
-        "videos": individual[:max(config.min_videos, 10)] + playlists[:3],
+        "videos": individual[:max(config.min_videos, 10)] + playlists[:5],
         "courses": courses[:max(config.min_courses, 10)],
     }
 
