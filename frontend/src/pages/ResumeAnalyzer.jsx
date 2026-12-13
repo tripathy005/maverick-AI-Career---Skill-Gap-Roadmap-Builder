@@ -162,14 +162,6 @@ export default function ResumeAnalyzer() {
             </div>
           </form>
         </SectionCard>
-        {loading && (
-          <SectionCard title="Analyzing your resume">
-            <p role="status">
-              The service is reading your resume and checking ATS readiness.
-              This can take a moment.
-            </p>
-          </SectionCard>
-        )}
         {error && (
           <SectionCard title="Analysis unavailable">
             <p role="alert" className="ats-alert">

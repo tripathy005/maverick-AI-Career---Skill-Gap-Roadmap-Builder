@@ -1,5 +1,6 @@
 import { ArrowRight, ClipboardCheck, Route as RouteIcon } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import OnboardingForm from '../features/studentProfile/OnboardingForm.jsx'
 import { useAuth } from '../hooks/useAuth.js'
 import {
   useOnboardingForm,
@@ -15,6 +16,11 @@ import {
 } from '../components/onboarding/OnboardingSteps.jsx'
 
 export default function Onboarding() {
+  const [params] = useSearchParams()
+  return import.meta.env.DEV && params.has('state') ? <OnboardingPreview /> : <OnboardingForm />
+}
+
+function OnboardingPreview() {
   const { user } = useAuth()
   const form = useOnboardingForm()
   const firstName = user?.full_name?.split(' ')[0] || 'there'

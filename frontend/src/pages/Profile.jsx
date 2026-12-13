@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import ConfirmationDialog from '../components/common/ConfirmationDialog.jsx'
 import {
   BookOpen,
   CheckCircle2,
@@ -6,7 +8,8 @@ import {
   ShieldCheck,
   UserRound,
 } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import StudentProfile from '../features/studentProfile/StudentProfile.jsx'
 import StudentLayout from '../components/portal/StudentLayout.jsx'
 import {
   ErrorState,
@@ -88,7 +91,9 @@ function NeutralProfile({ user }) {
 function PreviewProfile({ user, data, onLogout }) {
   const [active, setActive] = useState('Personal Information')
   const [editing, setEditing] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [nextTab, setNextTab] = useState(null)
+  const [skillGroup, setSkillGroup] = useState(null)
+  const [skillName, setSkillName] = useState('')
   const [draft, setDraft] = useState({
     ...data,
     personal: { phone: '', location: '', bio: '' },
@@ -105,19 +110,29 @@ function PreviewProfile({ user, data, onLogout }) {
     [draft.career.careerDomain],
   )
   function switchTab(tab) {
-    if (dirty && !window.confirm('Discard unsaved preview changes?')) return
+    if (tab === active) return
+    if (dirty || skillName.trim()) {
+      setNextTab(tab)
+      return
+    }
+    leaveTab(tab)
+  }
+  function leaveTab(tab) {
+    cancelChanges()
     setActive(tab)
-    setEditing(false)
   }
   function applyPreview() {
     setOriginal(draft)
     setEditing(false)
-    setNotice('Preview changes applied. No account information was saved.')
-    window.setTimeout(() => setNotice(''), 3500)
+    setSkillGroup(null)
+    setSkillName('')
+    toast.info('Preview changes applied for this visit.', { id: 'profile-preview' })
   }
   function cancelChanges() {
     setDraft(original)
     setEditing(false)
+    setSkillGroup(null)
+    setSkillName('')
   }
   function update(section, key, value) {
     setDraft((current) => ({
@@ -125,21 +140,22 @@ function PreviewProfile({ user, data, onLogout }) {
       [section]: { ...current[section], [key]: value },
     }))
   }
-  function addSkill(group) {
-    const value = window.prompt('Enter a skill for this temporary preview.')
-    const normalized = value?.trim().replace(/\s+/g, ' ')
+  function addSkill() {
+    const normalized = skillName.trim().replace(/\s+/g, ' ')
     if (!normalized) return
     setDraft((current) =>
-      current.skills[group].includes(normalized)
+      current.skills[skillGroup].includes(normalized)
         ? current
         : {
             ...current,
             skills: {
               ...current.skills,
-              [group]: [...current.skills[group], normalized],
+              [skillGroup]: [...current.skills[skillGroup], normalized],
             },
           },
     )
+    setSkillGroup(null)
+    setSkillName('')
     setEditing(true)
   }
   function removeSkill(group, skill) {
@@ -315,16 +331,32 @@ function PreviewProfile({ user, data, onLogout }) {
             title="Technical skills"
             skills={draft.skills.technical}
             editable={editing}
-            onAdd={() => addSkill('technical')}
+            onAdd={() => { setSkillGroup('technical'); setSkillName('') }}
             onRemove={(skill) => removeSkill('technical', skill)}
           />
           <SkillGroup
             title="Soft skills"
             skills={draft.skills.soft}
             editable={editing}
-            onAdd={() => addSkill('soft')}
+            onAdd={() => { setSkillGroup('soft'); setSkillName('') }}
             onRemove={(skill) => removeSkill('soft', skill)}
           />
+          {editing && skillGroup && <div className="student-fields">
+            <label className="student-field">
+              <span>{skillGroup === 'technical' ? 'Technical skill' : 'Soft skill'}</span>
+              <input value={skillName} maxLength={80} onChange={(event) => setSkillName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') { event.preventDefault(); addSkill() }
+                  if (event.key === 'Escape') { setSkillGroup(null); setSkillName('') }
+                }} />
+            </label>
+            <div className="student-document-actions">
+              <button type="button" className="button button--primary button--small"
+                onClick={addSkill} disabled={!skillName.trim()}>Add skill</button>
+              <button type="button" className="button button--secondary button--small"
+                onClick={() => { setSkillGroup(null); setSkillName('') }}>Cancel</button>
+            </div>
+          </div>}
           <p className="profile-disclaimer">
             Self-reported skills are not verified proficiency.
           </p>
@@ -411,18 +443,22 @@ function PreviewProfile({ user, data, onLogout }) {
         <CheckCircle2 aria-hidden="true" /> Preview edits are temporary and are
         not saved to your account.
       </div>
-      {notice && (
-        <p className="profile-notice" role="status">
-          {notice}
-        </p>
-      )}
       <ProfileTabs active={active} onChange={switchTab} />
       <div className="profile-tab-content">{section}</div>
+      {nextTab && <ConfirmationDialog title="Discard preview changes?"
+        description="Your last applied preview values will be kept."
+        confirmLabel="Discard changes" cancelLabel="Keep editing" destructive
+        onCancel={() => setNextTab(null)} onConfirm={() => leaveTab(nextTab)} />}
     </>
   )
 }
 
 export default function Profile() {
+  const [params] = useSearchParams()
+  return import.meta.env.DEV && params.has('state') ? <ProfilePreviewPage /> : <StudentProfile />
+}
+
+function ProfilePreviewPage() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const state = getPreviewState()

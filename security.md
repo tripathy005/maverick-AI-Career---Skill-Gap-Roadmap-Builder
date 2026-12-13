@@ -184,9 +184,32 @@ Inspect:
     sensitive student information.
 -   Migrations do not accidentally drop or expose production data.
 
-Test SQL injection payloads in search/filter/input fields safely,
-duplicate submissions, race conditions, and unauthorized record
-references.
+### SQL injection review for new inputs and queries
+
+- Validate each new API input on the backend for its intended type, length,
+  range or choices. Include URL, form, multipart and nested JSON inputs.
+  Preserve legitimate punctuation and Unicode in text fields.
+- Prefer the Django ORM. When raw SQL is necessary, bind values separately with
+  unquoted parameter placeholders. Apply the same rule to stored values,
+  external API responses and AI output when a later query uses them.
+- Map public filter, sorting and pagination options to fixed application
+  choices. Use an explicit allowlist for identifiers, directions and operators
+  that become query structure.
+- In pull requests that introduce or change database access, trace each input
+  to the query, review new raw SQL or custom expressions and check that errors
+  returned to clients omit database details. Use this static check from the
+  repository root and review each match in context.
+
+  ```powershell
+  rg -n -g '*.py' '\b(RawSQL|RunSQL|as_sql|as_postgresql|register_lookup)\b|\.(cursor|execute|executemany|raw|extra|order_by)\(' backend
+  ```
+
+- Run endpoint-level security regression checks for new APIs, including
+  relevant authorization and validation boundaries. For database filters,
+  use disposable PostgreSQL, exercise legitimate punctuation, and assert
+  that changing a value changes the bound parameters while SQL structure
+  stays fixed. Test nested and stored data on paths that persist or reuse it.
+  Remove temporary test files after verification and record the results.
 
 ## 8. AWS S3 and file handling
 

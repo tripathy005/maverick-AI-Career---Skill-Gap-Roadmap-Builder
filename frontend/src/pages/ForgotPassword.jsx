@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { toast } from 'sonner'
 import AuthLayout from '../components/auth/AuthLayout.jsx'
 import AuthStatusMessage from '../components/auth/AuthStatusMessage.jsx'
 import FormInput from '../components/auth/FormInput.jsx'
@@ -40,6 +41,7 @@ export default function ForgotPassword() {
     setRequestError('')
     try {
       await forgotPassword(email.trim())
+      toast.info('Request received. Eligible accounts will receive a reset link.', { id: 'password-recovery' })
       setSent(true)
     } catch (caughtError) {
       if (caughtError.status === 429 && caughtError.retryAfter) {
@@ -48,6 +50,9 @@ export default function ForgotPassword() {
         setSecondsLeft(caughtError.retryAfter)
       }
       setRequestError(getAuthErrorMessage(caughtError))
+      if (!caughtError.status || caughtError.status >= 500) {
+        toast.error('Could not submit the recovery request.', { id: 'password-recovery' })
+      }
     } finally {
       submitting.current = false
       setLoading(false)

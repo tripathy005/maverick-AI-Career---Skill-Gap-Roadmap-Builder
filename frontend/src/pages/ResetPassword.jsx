@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AuthLayout from '../components/auth/AuthLayout.jsx'
 import AuthStatusMessage from '../components/auth/AuthStatusMessage.jsx'
@@ -38,6 +39,7 @@ export default function ResetPassword() {
     setLoading(true)
     try {
       await resetPassword({ uid, token, password: values.password, confirm_password: values.confirm })
+      toast.success('Password reset successfully.', { id: 'password-reset' })
       navigate('/login', { replace: true, state: { message: 'Password reset successful. Sign in with your new password.' } })
     } catch (caughtError) {
       setErrors({
@@ -45,6 +47,9 @@ export default function ResetPassword() {
         confirm: getFieldError(caughtError, 'confirm_password'),
       })
       setStatus(caughtError.fieldErrors?.token ? 'This reset link is invalid or expired. Request a new link.' : getAuthErrorMessage(caughtError))
+      if (!caughtError.status || caughtError.status >= 500) {
+        toast.error('Could not reset the password. Try again.', { id: 'password-reset' })
+      }
     } finally {
       setValues({ password: '', confirm: '' })
       setLoading(false)
