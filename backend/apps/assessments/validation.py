@@ -1,0 +1,103 @@
+"""Strict server-side validation of AI-generated assessments. Nothing is saved unless this passes."""
+from unicodedata import category
+
+from .constants import (
+    ASSESSMENT_TYPE,
+    MAX_EXPLANATION_LENGTH,
+    MAX_OPTION_LENGTH,
+    MAX_QUESTION_LENGTH,
+    MAX_SKILL_LENGTH,
+    OPTION_KEYS,
+    QUESTION_COUNT,
+    QUESTION_TYPES,
+)
+from .dedup import fingerprint, normalize
+
+VALID_TYPES = {value for value, _ in QUESTION_TYPES}
+
+
+class InvalidAssessment(Exception):
+    """The AI output failed validation. The message is safe to log (it contains no answer keys)."""
+
+
+def _text(value, name, max_length):
+    if not isinstance(value, str):
+        raise InvalidAssessment(f"{name} must be a string.")
+    if any(category(char) in {"Cc", "Cs", "Co", "Cn"} and char not in "\n\t" for char in value):
+        raise InvalidAssessment(f"{name} contains control characters.")
+    cleaned = value.strip()
+    if not cleaned:
+        raise InvalidAssessment(f"{name} is empty.")
+    if len(cleaned) > max_length:
+        raise InvalidAssessment(f"{name} is too long.")
+    return cleaned
+
+
+def _integer(value, name):
+    # bool is a subclass of int; reject it explicitly.
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise InvalidAssessment(f"{name} must be an integer.")
+    return value
+
+
+def validate_assessment(payload, *, requested_difficulty):
+    """Return a list of 10 clean question dicts ordered by question_number, or raise InvalidAssessment."""
+    if not isinstance(payload, dict) or set(payload) != {"assessment_metadata", "questions"}:
+        raise InvalidAssessment("Unexpected top-level keys.")
+    metadata = payload["assessment_metadata"]
+    if not isinstance(metadata, dict):
+        raise InvalidAssessment("assessment_metadata must be an object.")
+    if _integer(metadata.get("difficulty_level"), "metadata difficulty") != requested_difficulty:
+        raise InvalidAssessment("Metadata difficulty does not match the requested level.")
+    if _integer(metadata.get("question_count"), "question_count") != QUESTION_COUNT:
+        raise InvalidAssessment("question_count must be 10.")
+    if metadata.get("assessment_type") != ASSESSMENT_TYPE:
+        raise InvalidAssessment("Unexpected assessment_type.")
+
+    questions = payload["questions"]
+    if not isinstance(questions, list) or len(questions) != QUESTION_COUNT:
+        raise InvalidAssessment("Exactly 10 questions are required.")
+
+    cleaned, numbers, fingerprints = [], set(), set()
+    expected_keys = {
+        "question_number", "skill", "difficulty_level", "question_type", "question_text", "options",
+        "correct_answer", "explanation",
+    }
+    for item in questions:
+        if not isinstance(item, dict) or set(item) != expected_keys:
+            raise InvalidAssessment("A question has missing or unexpected fields.")
+        number = _integer(item["question_number"], "question_number")
+        if not 1 <= number <= QUESTION_COUNT or number in numbers:
+            raise InvalidAssessment("Question numbers must be unique values from 1 to 10.")
+        numbers.add(number)
+        if _integer(item["difficulty_level"], "question difficulty") != requested_difficulty:
+            raise InvalidAssessment("Question difficulty does not match the requested level.")
+        if item["question_type"] not in VALID_TYPES:
+            raise InvalidAssessment("Unknown question_type.")
+
+        options = item["options"]
+        if not isinstance(options, dict) or set(options) != set(OPTION_KEYS):
+            raise InvalidAssessment("Each question needs exactly options A, B, C and D.")
+        clean_options = {key: _text(options[key], "option", MAX_OPTION_LENGTH) for key in OPTION_KEYS}
+        if len({normalize(text) for text in clean_options.values()}) != len(OPTION_KEYS):
+            raise InvalidAssessment("Options within a question must be distinct.")
+        if item["correct_answer"] not in OPTION_KEYS:
+            raise InvalidAssessment("correct_answer must be A, B, C or D.")
+
+        question_text = _text(item["question_text"], "question_text", MAX_QUESTION_LENGTH)
+        digest = fingerprint(question_text)
+        if digest in fingerprints:
+            raise InvalidAssessment("Duplicate question within the assessment.")
+        fingerprints.add(digest)
+        cleaned.append({
+            "question_number": number,
+            "skill": " ".join(_text(item["skill"], "skill", MAX_SKILL_LENGTH).split()),
+            "difficulty_level": requested_difficulty,
+            "question_type": item["question_type"],
+            "question_text": question_text,
+            "options": clean_options,
+            "correct_answer": item["correct_answer"],
+            "explanation": _text(item["explanation"], "explanation", MAX_EXPLANATION_LENGTH),
+            "fingerprint": digest,
+        })
+    return sorted(cleaned, key=lambda question: question["question_number"])
