@@ -5,6 +5,7 @@ import ConfirmationDialog from '../../components/common/ConfirmationDialog.jsx'
 import { useStudentCertificates } from '../../hooks/useStudentCertificates.js'
 import { documentSize } from '../../utils/studentDocuments.js'
 import DocumentDropzone from './DocumentDropzone.jsx'
+import DocumentFileCard from './DocumentFileCard.jsx'
 import { errorText } from './fields.js'
 import { CERTIFICATE_ACCEPT, MAX_CERTIFICATES, MAX_CERTIFICATE_BATCH, certificateFormats, validateCertificateFile } from './certificateDocuments.js'
 
@@ -48,20 +49,19 @@ function CertificateRow({ item, onboarding, actions, heading }) {
   }
 
   return (
-    <li className="student-certificate-file">
-      <strong>{item.original_filename}</strong>
-      <p>{certificateFormats[item.content_type] ?? item.content_type} · {documentSize(item.size_bytes)} ·{' '}
-        <time dateTime={item.uploaded_at}>{new Date(item.uploaded_at).toLocaleDateString()}</time>
-      </p>
-      {!onboarding && <div className="student-document-actions">
-        <button type="button" className={secondary} disabled={downloading}
-          aria-label={`Download ${item.original_filename}`} onClick={download}>
-          {downloading ? 'Preparing download…' : 'Download'}
-        </button>
-        <button type="button" className={secondary} ref={removeButton} disabled={downloading}
-          aria-label={`Remove ${item.original_filename}`} onClick={() => setConfirmRemoval(true)}>Remove</button>
-      </div>}
-      {downloadError && <p className="student-error">{downloadError}</p>}
+    <li>
+      <DocumentFileCard file={item} format={certificateFormats[item.content_type] ?? item.content_type}
+        date={item.uploaded_at} dateLabel="Uploaded">
+        {!onboarding && <div className="student-document-actions">
+          <button type="button" className={secondary} disabled={downloading}
+            aria-label={`Download ${item.original_filename}`} onClick={download}>
+            {downloading ? 'Preparing download…' : 'Download'}
+          </button>
+          <button type="button" className={secondary} ref={removeButton} disabled={downloading}
+            aria-label={`Remove ${item.original_filename}`} onClick={() => setConfirmRemoval(true)}>Remove</button>
+        </div>}
+      </DocumentFileCard>
+      {downloadError && <p className="student-error" role="alert">{downloadError}</p>}
       {confirmRemoval && <ConfirmationDialog title="Remove certificate document?"
         description="The uploaded file will be removed from My Profile. Your certification names will stay saved."
         confirmLabel="Remove document" pendingLabel="Removing…" destructive
@@ -132,7 +132,7 @@ export default function CertificateDocuments({ onboarding = false, onBusy }) {
   return (
     <section className={`student-panel student-documents${onboarding ? ' student-documents--onboarding' : ''}`} aria-labelledby={id}>
       <div className="student-document-heading">
-        <FileText size={20} aria-hidden="true" />
+        <FileText size={18} strokeWidth={1.75} aria-hidden="true" />
         <h2 id={id} ref={heading} tabIndex={-1}>{onboarding ? 'Certificate files (optional)' : 'Certificate files'}</h2>
       </div>
       <p>Files are stored separately from the certification names in your profile.</p>
@@ -144,7 +144,7 @@ export default function CertificateDocuments({ onboarding = false, onBusy }) {
       {query.data?.length > 0 && <ul className="student-certificate-list">
         {query.data.map((item) => <CertificateRow key={item.id} item={item} onboarding={onboarding} actions={actions} heading={heading} />)}
       </ul>}
-      {query.data?.length === 0 && <p>No certificate files on record.</p>}
+      {query.data?.length === 0 && <p className="student-profile-empty">No certificate files uploaded</p>}
       {skipped ? <div className="student-document-actions">
         <p role="status">You can upload certificate files later in My Profile.</p>
         <button type="button" className={secondary} onClick={() => setSkipped(false)}>Add files now</button>

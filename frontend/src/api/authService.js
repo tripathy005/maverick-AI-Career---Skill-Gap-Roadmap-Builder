@@ -4,11 +4,21 @@ import {
   exchangeRefreshCookie,
   getCsrfToken,
   getPendingRefresh,
+  getSessionRead,
+  isRejectedRefresh,
   refreshAccessToken,
+  sessionRequestError,
   setAccessToken,
   toApiError,
 } from './apiClient.js'
-import { announceSessionChange, changeSession, expireSession, queueAuthRequest } from '../utils/session.js'
+import {
+  announceSessionChange,
+  changeSession,
+  expireSession,
+  getAccessToken,
+  isAccessTokenExpired,
+  queueAuthRequest,
+} from '../utils/session.js'
 
 export async function register(payload) {
   try {
@@ -40,15 +50,26 @@ async function submitLogin(payload) {
   }
 }
 
-export async function getCurrentUser() {
-  try {
-    const response = await api.get('/auth/me/')
-    if (!response.data?.user)
-      throw new Error('The current-user response was invalid.')
-    return response.data.user
-  } catch (error) {
-    throw toApiError(error)
+async function getCurrentUser(isCurrent) {
+  const data = await getSessionRead('/auth/me/', 'identity', isCurrent)
+  if (!Number.isSafeInteger(data?.user?.id)) {
+    throw sessionRequestError(new Error('The current-user response was invalid.'), 'identity')
   }
+  return data.user
+}
+
+export async function restoreAuthSession(isCurrent) {
+  const access = getAccessToken()
+  if (access && !isAccessTokenExpired(access)) {
+    try {
+      return await getCurrentUser(isCurrent)
+    } catch (error) {
+      if (error.status !== 401 || !isCurrent()) throw error
+    }
+  }
+  // Do not replay a rotation request when its outcome is unknown.
+  await refreshAccessToken()
+  return getCurrentUser(isCurrent)
 }
 
 export function logout() {
@@ -80,7 +101,7 @@ async function submitLogout() {
     try {
       setAccessToken(await exchangeRefreshCookie())
     } catch (error) {
-      if (error.response?.status === 401) return
+      if (isRejectedRefresh(error)) return
       throw error
     }
     return await postLogout()

@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { choicesFor, errorText } from './fields.js'
+import { choicesFor, errorText, profileChoiceLabel } from './fields.js'
 
 const addClass = 'button button--secondary button--small'
 
@@ -87,7 +87,9 @@ export function ProfileFields({ section, values, options, update, errors }) {
   return <div className="student-fields">
     {section.fields.map((field) => {
       const error = errorText(errors[field.name])
-      return <div key={field.name} role="group" aria-label={field.label} aria-describedby={error ? `${id}-${field.name}` : undefined}>
+      const wide = ['list', 'knowledge', 'boolean', 'projects'].includes(field.type)
+      return <div key={field.name} className={wide ? 'student-field-group--wide' : undefined}
+        role="group" aria-label={field.label} aria-describedby={error ? `${id}-${field.name}` : undefined}>
         <Field field={field} values={values} options={options} update={update} />
         {error && <p id={`${id}-${field.name}`} className="student-error" role="alert">{error}</p>}
       </div>
@@ -95,21 +97,74 @@ export function ProfileFields({ section, values, options, update, errors }) {
   </div>
 }
 
-export function ProfileValues({ section, values, options }) {
-  return <dl className="student-summary">
-    {section.fields.map(({ name, label, type }) => {
+function Tags({ items }) {
+  return <ul className="student-profile-tags" role="list">
+    {items.map((item, index) => <li key={index}>{item}</li>)}
+  </ul>
+}
+
+function DetailedList({ name, type, items, options }) {
+  if (!items?.length) {
+    const empty = {
+      certifications: 'No certification names saved',
+      programming_languages: 'No programming languages added',
+      technical_skills: 'No technical skills added',
+      tools_and_technologies: 'No tools or technologies added',
+      projects: 'No project details saved',
+    }
+    return <span className="student-profile-empty">{empty[name]}</span>
+  }
+  if (type === 'knowledge') {
+    return <ul className="student-skill-rows" role="list">
+      {items.map((item, index) => (
+        <li key={index}>
+          <span>{item.name}</span>
+          <span className="student-proficiency">{profileChoiceLabel('proficiency', item, options)}</span>
+        </li>
+      ))}
+    </ul>
+  }
+  if (type === 'projects') {
+    return <ul className="student-project-list" role="list">
+      {items.map((item, index) => (
+        <li key={index} className="student-project">
+          <h3>{item.title}</h3>
+          <p className="student-project-description">{item.description}</p>
+          {item.technologies_used?.length > 0 && <Tags items={item.technologies_used} />}
+        </li>
+      ))}
+    </ul>
+  }
+  return <Tags items={items} />
+}
+
+export function ProfileValues({ section, values, options, detailed = false }) {
+  const target = detailed && section.fields.find((field) => field.name === 'target_job_role')
+  const fields = target ? [target, ...section.fields.filter((field) => field !== target)] : section.fields
+  return <dl className={`student-summary${detailed ? ' student-summary--detailed' : ''}`}>
+    {fields.map(({ name, label, type }) => {
       const value = values[name]
-      let content = value || 'Not provided'
-      if (type === 'choice') content = choicesFor(name, options, values).find((choice) => choice.value === value)?.label || content
+      const empty = detailed ? <span className="student-profile-empty">Not provided</span> : 'Not provided'
+      let content = value || empty
+      if (type === 'choice') content = profileChoiceLabel(name, values, options) || empty
       if (type === 'boolean') content = value ? 'Yes' : 'No'
       if (type === 'list' || type === 'knowledge' || type === 'projects') {
-        content = value?.length ? <ul>{value.map((item, index) => <li key={index}>
+        content = detailed ? <DetailedList name={name} type={type} items={value} options={options} />
+          : value?.length ? <ul>{value.map((item, index) => <li key={index}>
           {type === 'list' ? item : type === 'knowledge'
             ? `${item.name} — ${choicesFor('proficiency', options, values).find((choice) => choice.value === item.proficiency)?.label ?? item.proficiency}`
             : <><strong>{item.title}</strong><div>{item.description}</div>{item.technologies_used?.length > 0 && <div>{item.technologies_used.join(', ')}</div>}</>}
         </li>)}</ul> : 'None provided'
       }
-      return <div key={name}><dt>{label}</dt><dd>{content}</dd></div>
+      if (detailed && name === 'has_previous_projects') return null
+      const wide = detailed && (type === 'list' || type === 'projects' || name === 'target_job_role')
+      const group = detailed && ['list', 'projects', 'knowledge'].includes(type)
+      const classes = [
+        wide && 'student-profile-detail--wide',
+        group && 'student-profile-detail--group',
+        detailed && name === 'target_job_role' && 'student-profile-detail--target',
+      ].filter(Boolean).join(' ')
+      return <div key={name} className={classes || undefined}><dt>{label}</dt><dd>{content}</dd></div>
     })}
   </dl>
 }

@@ -68,6 +68,8 @@ const navIcons = {
   profile: UserRound,
 }
 
+const mobileSidebar = '(max-width: 820px)'
+
 export default function StudentLayout({
   children,
   title = 'Dashboard',
@@ -75,9 +77,14 @@ export default function StudentLayout({
   pageState,
 }) {
   const [collapsed, setCollapsed] = useState(false)
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(mobileSidebar).matches)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const closeMobileRef = useRef(null)
+  const openMobileRef = useRef(null)
+  const sidebarRef = useRef(null)
+  const drawerOpen = isMobile && mobileOpen
+  const desktopCollapsed = !isMobile && collapsed
   const { logout, user } = useAuth()
   const navigate = useNavigate()
   const authenticatedStudent = user
@@ -93,14 +100,46 @@ export default function StudentLayout({
     : student || { name: 'Student', initials: 'ST' }
 
   useEffect(() => {
-    if (!mobileOpen) return undefined
-    closeMobileRef.current?.focus()
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setMobileOpen(false)
+    const media = window.matchMedia(mobileSidebar)
+    function onResize(event) {
+      setIsMobile(event.matches)
+      if (!event.matches) setMobileOpen(false)
     }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [mobileOpen])
+    media.addEventListener('change', onResize)
+    return () => media.removeEventListener('change', onResize)
+  }, [])
+
+  useEffect(() => {
+    if (!drawerOpen) return undefined
+    const opener = openMobileRef.current
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeMobileRef.current?.focus()
+    return () => {
+      document.body.style.overflow = previousOverflow
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [drawerOpen])
+
+  function handleDrawerKeyDown(event) {
+    if (!drawerOpen) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setMobileOpen(false)
+    }
+    if (event.key !== 'Tab') return
+    const controls = sidebarRef.current.querySelectorAll('a[href], button:not(:disabled)')
+    const first = controls[0]
+    // Desktop collapse is hidden in the drawer.
+    const last = sidebarRef.current.querySelector('.portal-logout')
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
 
   async function handleLogout() {
     setProfileOpen(false)
@@ -120,18 +159,26 @@ export default function StudentLayout({
 
   return (
     <div
-      className={`portal-shell ${collapsed ? 'portal-shell--collapsed' : ''}`}
+      className={`portal-shell ${desktopCollapsed ? 'portal-shell--collapsed' : ''}`}
     >
-      {mobileOpen && (
+      {drawerOpen && (
         <button
+          type="button"
           className="portal-overlay"
-          aria-label="Close navigation"
+          aria-hidden="true"
+          tabIndex={-1}
           onClick={() => setMobileOpen(false)}
         />
       )}
       <aside
-        className={`portal-sidebar ${mobileOpen ? 'portal-sidebar--open' : ''}`}
+        id="student-navigation"
+        ref={sidebarRef}
+        className={`portal-sidebar ${drawerOpen ? 'portal-sidebar--open' : ''}`}
+        role={drawerOpen ? 'dialog' : undefined}
+        aria-modal={drawerOpen || undefined}
+        inert={isMobile && !drawerOpen}
         aria-label="Student portal navigation"
+        onKeyDown={handleDrawerKeyDown}
       >
         <div className="portal-sidebar-head">
           <Link
@@ -152,8 +199,9 @@ export default function StudentLayout({
             <X aria-hidden="true" />
           </button>
         </div>
-        <p className="portal-nav-label">Your workspace</p>
-        <nav className="portal-nav">
+        <div className="portal-sidebar-navigation">
+          <p className="portal-nav-label" id="workspace-navigation-label">Your workspace</p>
+          <nav className="portal-nav" aria-labelledby={desktopCollapsed ? undefined : 'workspace-navigation-label'} aria-label={desktopCollapsed ? 'Your workspace' : undefined}>
           {navigation.map((item) =>
             item.available ? (
               <NavLink
@@ -163,7 +211,8 @@ export default function StudentLayout({
                   `portal-nav-item ${isActive ? 'is-active' : ''}`
                 }
                 onClick={() => setMobileOpen(false)}
-                title={collapsed ? item.label : undefined}
+                aria-label={item.label}
+                title={desktopCollapsed ? item.label : undefined}
               >
                 <span className="portal-nav-icon" aria-hidden="true">
                   {createElement(navIcons[item.icon], { size: 18 })}
@@ -186,11 +235,13 @@ export default function StudentLayout({
               </button>
             ),
           )}
-        </nav>
+          </nav>
+        </div>
         <div className="portal-sidebar-bottom">
           <button
             type="button"
             className="portal-nav-item portal-logout"
+            aria-label="Logout"
             onClick={handleLogout}
           >
             <LogOut aria-hidden="true" />
@@ -199,6 +250,7 @@ export default function StudentLayout({
           <button
             type="button"
             className="portal-collapse-button"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             onClick={() => setCollapsed((value) => !value)}
           >
             <span>
@@ -212,13 +264,16 @@ export default function StudentLayout({
           </button>
         </div>
       </aside>
-      <div className="portal-main">
+      <div className="portal-main" inert={drawerOpen}>
         <header className="portal-topbar">
           <div className="portal-topbar-start">
             <button
               type="button"
               className="portal-icon-button portal-mobile-toggle"
+              ref={openMobileRef}
               aria-label="Open navigation"
+              aria-controls="student-navigation"
+              aria-expanded={drawerOpen}
               onClick={() => setMobileOpen(true)}
             >
               <Menu aria-hidden="true" />

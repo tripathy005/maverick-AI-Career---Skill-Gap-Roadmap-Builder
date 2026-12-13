@@ -5,6 +5,7 @@ import ConfirmationDialog from '../../components/common/ConfirmationDialog.jsx'
 import { useStudentResume } from '../../hooks/useStudentResume.js'
 import { documentSize } from '../../utils/studentDocuments.js'
 import DocumentDropzone from './DocumentDropzone.jsx'
+import DocumentFileCard from './DocumentFileCard.jsx'
 import { errorText } from './fields.js'
 import { DOCX_TYPE, PDF_TYPE, validateDocumentResume } from './resumeDocument.js'
 
@@ -86,7 +87,7 @@ export default function ResumeDocuments({ onboarding = false, onBusy }) {
   return (
     <section className={`student-panel student-documents${onboarding ? ' student-documents--onboarding' : ''}`} aria-labelledby={id}>
       <div className="student-document-heading">
-        <FileText size={20} aria-hidden="true" />
+        <FileText size={18} strokeWidth={1.75} aria-hidden="true" />
         <h2 id={id} ref={heading} tabIndex={-1}>{title}</h2>
       </div>
       {skipped ? (
@@ -104,13 +105,8 @@ export default function ResumeDocuments({ onboarding = false, onBusy }) {
             </div>
           )}
           {resume && (
-            <>
-              <dl className="student-summary student-document-metadata">
-                <div><dt>File</dt><dd>{resume.original_filename}</dd></div>
-                <div><dt>Type and size</dt><dd>{resume.content_type === PDF_TYPE ? 'PDF' : 'DOCX'} · {documentSize(resume.size_bytes)}</dd></div>
-                <div><dt>Last saved</dt><dd><time dateTime={resume.updated_at || resume.uploaded_at}>{new Date(resume.updated_at || resume.uploaded_at).toLocaleDateString()}</time></dd></div>
-                <div><dt>Status</dt><dd>Resume on file</dd></div>
-              </dl>
+            <DocumentFileCard file={resume} format={resume.content_type === PDF_TYPE ? 'PDF' : 'DOCX'}
+              date={resume.updated_at || resume.uploaded_at} dateLabel="Last saved">
               {!onboarding && <div className="student-document-actions">
                 <button type="button" className={secondary} disabled={Boolean(busy)} onClick={() => run('download', download)}>
                   {busy === 'download' ? 'Preparing download…' : 'Download resume'}
@@ -119,9 +115,9 @@ export default function ResumeDocuments({ onboarding = false, onBusy }) {
                   Remove resume
                 </button>
               </div>}
-            </>
+            </DocumentFileCard>
           )}
-          {resume === null && <p>No resume on file. Uploading one is optional.</p>}
+          {resume === null && <p className="student-profile-empty">No resume uploaded</p>}
           {onboarding && selected && <p>Choose Upload resume to save the selected file before you finish onboarding.</p>}
           {resume !== undefined && (
             <DocumentDropzone accept={`.pdf,.docx,${PDF_TYPE},${DOCX_TYPE}`} onSelect={choose} busy={Boolean(busy)}
