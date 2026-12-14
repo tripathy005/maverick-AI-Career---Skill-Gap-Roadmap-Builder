@@ -11,10 +11,10 @@ Maverick Skills helps students, early-career developers and career changers deci
 | Team Maverick |
 | --- |
 | Satyaprakash Tripathy |
-| Aditya Panda |
+| Aditya Narayan Panda |
 | Akash Das |
 | Badal Dalai |
-| Alok Kumar Padhi |
+| Alok Kumar Padhy |
 
 ## Contents
 
