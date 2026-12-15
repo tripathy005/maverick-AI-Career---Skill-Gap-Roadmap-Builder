@@ -9,7 +9,7 @@ from ...vocabulary import normalize_role
 
 class Command(BaseCommand):
     help = (
-        "Generate the shared roadmap template for a role with AI (uses OpenRouter quota). "
+        "Generate the shared roadmap template for a role with the configured AI provider. "
         "Existing published templates are reused unless --new-version is given."
     )
 

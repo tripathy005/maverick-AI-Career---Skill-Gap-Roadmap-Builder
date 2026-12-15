@@ -16,7 +16,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
 
-from apps.ai_engine.openrouter import OpenRouterClient, OpenRouterError
+from apps.ai_engine.openrouter import OpenRouterError
+from apps.ai_engine.providers import INVALID_OUTPUT, InvalidOutput, get_ai_client
 from apps.onboarding import options as onboarding_options
 from apps.onboarding.models import OnboardingProfile
 
@@ -60,10 +61,6 @@ def generation_timeout_seconds():
 
 def max_generation_attempts():
     return _bounded_int("ROADMAP_MAX_GENERATION_ATTEMPTS", 2, 1, 5)
-
-
-def get_ai_client():
-    return OpenRouterClient.from_environment()
 
 
 def published_template(role_key):
@@ -125,11 +122,6 @@ def generate_template(role_key, *, new_version=False):
 
 
 def _generate(role_key, timeout):
-    try:
-        client = get_ai_client()
-    except OpenRouterError:
-        logger.error("AI provider is not configured.")
-        raise RoadmapRejected("AI_UNAVAILABLE", "Roadmap creation is temporarily unavailable.", 503) from None
     vocabulary = skill_vocabulary()
     domain = ROLE_DOMAINS.get(role_key, "")
     request = {
@@ -138,30 +130,27 @@ def _generate(role_key, timeout):
         "allowed_skills": vocabulary,
         "focus_skills": role_focus_skills(role_key),
     }
-    deadline = monotonic() + timeout
-    for attempt in range(1, max_generation_attempts() + 1):
-        if monotonic() >= deadline - 2:
-            break
+    def validate(payload):
         try:
-            payload = client.chat_json(
-                build_messages(request), json_schema=response_json_schema(vocabulary), deadline=deadline,
-                temperature=0.4,
-            )
-        except OpenRouterError as error:
-            logger.warning("Roadmap generation provider failure.", extra={"ai_error": error.code, "attempt": attempt})
-            if error.code == "malformed_json" or (error.code == "invalid_response" and monotonic() < deadline - 5):
-                continue
+            return validate_roadmap(payload, allowed_skills=vocabulary)
+        except InvalidRoadmap:
+            raise InvalidOutput() from None
+
+    try:
+        return get_ai_client().generate(
+            lambda: build_messages(request), validate, json_schema=response_json_schema(vocabulary),
+            deadline=monotonic() + timeout, attempts=max_generation_attempts(), temperature=0.4,
+            operation="roadmap",
+        )
+    except OpenRouterError as error:
+        if error.code in INVALID_OUTPUT:
             raise RoadmapRejected(
-                "AI_RATE_LIMITED" if error.code == "rate_limited" else "AI_UNAVAILABLE",
-                "Roadmap creation is temporarily unavailable. Please try again shortly.", 503,
+                "AI_GENERATION_FAILED", "We could not create a valid roadmap right now. Please try again.", 503,
             ) from None
-        try:
-            return validate_roadmap(payload, allowed_skills=vocabulary), client.model
-        except InvalidRoadmap as error:
-            logger.warning("AI roadmap failed validation.", extra={"reason": str(error), "attempt": attempt})
-    raise RoadmapRejected(
-        "AI_GENERATION_FAILED", "We could not create a valid roadmap right now. Please try again.", 503,
-    )
+        raise RoadmapRejected(
+            "AI_RATE_LIMITED" if error.code == "rate_limited" else "AI_UNAVAILABLE",
+            "Roadmap creation is temporarily unavailable. Please try again shortly.", 503,
+        ) from None
 
 
 def _publish(role_key, roadmap, model_name):
