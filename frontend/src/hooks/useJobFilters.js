@@ -10,6 +10,10 @@ export const jobFilterDefaults = {
   sort: 'Recommended',
 }
 
+function postingTime(job) {
+  return Date.parse(job.posted_at || job.first_collected_at || job.last_collected_at) || 0
+}
+
 export function useJobFilters(records, savedRecords) {
   const [filters, setFilters] = useState(jobFilterDefaults)
   const [category, setCategory] = useState('All Opportunities')
@@ -53,28 +57,28 @@ export function useJobFilters(records, savedRecords) {
           filters.sort === 'Job Title A–Z'
             ? a.title.localeCompare(b.title)
             : filters.sort === 'Highest Skill Match'
-              ? (b.match || -1) - (a.match || -1)
-              : 0,
+              ? (b.match ?? -1) - (a.match ?? -1)
+              : filters.sort === 'Most Recent'
+                ? postingTime(b) - postingTime(a)
+                : 0,
         ),
     [category, filters, records, savedRecords],
   )
   function updateFilter(key, value) {
     setFilters((current) => ({ ...current, [key]: value }))
   }
+  function applyFilters(selection) {
+    setFilters((current) => ({ ...current, ...selection }))
+  }
   function clearFilters() {
     setFilters(jobFilterDefaults)
-    setCategory('All Opportunities')
   }
-  const activeFilterCount =
-    Object.entries(filters).filter(
-      ([key, value]) => key !== 'sort' && value !== jobFilterDefaults[key],
-    ).length + (category !== 'All Opportunities' ? 1 : 0)
   return {
     filters,
     category,
     filteredJobs,
-    activeFilterCount,
     updateFilter,
+    applyFilters,
     setCategory,
     clearFilters,
   }

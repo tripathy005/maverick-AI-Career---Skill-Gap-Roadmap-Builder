@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import OnboardingLayout from '../../components/onboarding/OnboardingLayout.jsx'
@@ -10,6 +11,13 @@ import ResumeDocuments from './ResumeDocuments.jsx'
 import { errorText, sections, sectionValues, validationErrors } from './fields.js'
 
 const steps = [...sections.map((section) => section.title), 'Review']
+const stepDescriptions = [
+  'Start with your education and work experience.',
+  'Choose the role you want your roadmap to prepare you for.',
+  'Add the languages, tools and projects you already know.',
+  'Choose how long you plan to prepare for your target role.',
+  'Check your details and add an optional resume before you finish.',
+]
 
 function Wizard({ profile, options }) {
   const { logout } = useAuth()
@@ -94,15 +102,18 @@ function Wizard({ profile, options }) {
     }
   }
 
-  return <OnboardingLayout step={step} steps={steps} onSignOut={signOut} busy={busy || documentBusy}>
-    <form className="student-form" onSubmit={submit} noValidate>
-      <h1 ref={heading} tabIndex={-1}>{steps[step]}</h1>
+  return <OnboardingLayout step={step} steps={steps} headingRef={heading} description={stepDescriptions[step]}
+    onSignOut={signOut} busy={busy || documentBusy}>
+    <form className="student-form onboarding-form" onSubmit={submit} noValidate>
       {notice && <p className="student-error" role="alert">{notice}</p>}
       <fieldset disabled={busy}>
         {section ? <ProfileFields section={section} values={values} options={options} update={update} errors={errors} />
-          : sections.map((item) => <section key={item.title} className="student-review">
-            <h2>{item.title}</h2><ProfileValues section={item} values={values} options={options} />
-          </section>)}
+          : <div className="onboarding-review">
+            {sections.map((item) => <section key={item.title} className="student-review">
+              <h2>{item.title}</h2>
+              <ProfileValues section={item} values={values} options={options} detailed review />
+            </section>)}
+          </div>}
         {certificatesOpened && <div hidden={!isCertificateStep}>
           <CertificateDocuments onboarding onBusy={setCertificatesBusy} />
         </div>}
@@ -111,9 +122,10 @@ function Wizard({ profile, options }) {
         </div>}
         <div className="student-actions">
           {step > 0 && <button type="button" className="button button--secondary" disabled={documentBusy}
-            onClick={() => setStep(step - 1)}>Back</button>}
-          <button type="submit" className="button button--primary" disabled={documentBusy}>
+            onClick={() => setStep(step - 1)}><ArrowLeft aria-hidden="true" /> Back</button>}
+          <button type="submit" className="button button--primary" disabled={busy || documentBusy} aria-busy={busy}>
             {busy ? 'Saving…' : section ? 'Continue' : 'Complete onboarding'}
+            {section && <ArrowRight aria-hidden="true" />}
           </button>
         </div>
       </fieldset>

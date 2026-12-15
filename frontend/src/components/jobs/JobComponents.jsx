@@ -1,212 +1,73 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   Bookmark,
   BriefcaseBusiness,
   Check,
   ExternalLink,
-  Filter,
   MapPin,
-  Search,
   X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { getSafeApplicationUrl } from '../../utils/jobUrlValidation.js'
 import JobDescription from './JobDescription.jsx'
 
-export function JobStatCard({
-  icon: Icon,
-  label,
-  value,
-  detail,
-  tone = 'blue',
-}) {
-  return (
-    <article className="job-stat-card">
-      <span className={`job-stat-icon job-stat-icon--${tone}`}>
-        <Icon aria-hidden="true" />
-      </span>
-      <div>
-        <p>{label}</p>
-        <strong>{value}</strong>
-        <small>{detail}</small>
-      </div>
-    </article>
-  )
-}
+const cardSkillLimit = 3
 
-export function JobFilters({
-  filters,
-  category,
-  count,
-  activeFilterCount,
-  onUpdate,
-  onCategory,
-  onClear,
-}) {
-  const tabs = [
-    'All Opportunities',
-    'Recommended for You',
-    'Full-time Jobs',
-    'Internships',
-    'Part-time Jobs',
-    'Saved Opportunities',
-  ]
+export function JobStatCard({ label, value, detail }) {
   return (
-    <div className="job-filter-panel">
-      <div
-        className="job-tabs"
-        role="tablist"
-        aria-label="Opportunity categories"
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            role="tab"
-            aria-selected={category === tab}
-            className={category === tab ? 'is-active' : ''}
-            onClick={() => onCategory(tab)}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-      <div className="job-filter-controls">
-        <div className="job-search">
-          <Search aria-hidden="true" />
-          <label className="sr-only" htmlFor="job-search">
-            Search opportunities
-          </label>
-          <input
-            id="job-search"
-            value={filters.query}
-            onChange={(event) => onUpdate('query', event.target.value)}
-            placeholder="Search title, company, skill or location"
-          />
-        </div>
-        <Select
-          label="Employment type"
-          value={filters.type}
-          onChange={(value) => onUpdate('type', value)}
-          options={[
-            'All Types',
-            'Full-time',
-            'Internship',
-            'Part-time',
-            'Contract',
-          ]}
-        />
-        <Select
-          label="Work arrangement"
-          value={filters.arrangement}
-          onChange={(value) => onUpdate('arrangement', value)}
-          options={['All Arrangements', 'Remote', 'Hybrid', 'On-site']}
-        />
-        <Select
-          label="Experience"
-          value={filters.experience}
-          onChange={(value) => onUpdate('experience', value)}
-          options={[
-            'All Experience',
-            'Fresher',
-            'Entry Level',
-            'Internship',
-            'Experienced',
-          ]}
-        />
-        <Select
-          label="Domain"
-          value={filters.domain}
-          onChange={(value) => onUpdate('domain', value)}
-          options={[
-            'All Domains',
-            'Software Development',
-            'Frontend Development',
-            'Backend Development',
-            'Full Stack Development',
-            'Data Science',
-            'Artificial Intelligence',
-            'Cybersecurity',
-            'Cloud Computing',
-            'UI/UX Design',
-          ]}
-        />
-        <Select
-          label="Location"
-          value={filters.location}
-          onChange={(value) => onUpdate('location', value)}
-          options={[
-            'All Locations',
-            'Bengaluru',
-            'Hyderabad',
-            'Pune',
-            'Bhubaneswar',
-            'Delhi NCR',
-            'Mumbai',
-            'Remote',
-          ]}
-        />
-        <Select
-          label="Sort by"
-          value={filters.sort}
-          onChange={(value) => onUpdate('sort', value)}
-          options={[
-            'Recommended',
-            'Most Recent',
-            'Highest Skill Match',
-            'Job Title A–Z',
-          ]}
-        />
-        {(activeFilterCount > 0 || category !== 'All Opportunities') && (
-          <button type="button" className="clear-filters" onClick={onClear}>
-            <X aria-hidden="true" /> Clear filters
-          </button>
-        )}
-      </div>
-      <p className="job-result-count">
-        <Filter aria-hidden="true" /> {count} opportunity record
-        {count === 1 ? '' : 's'}
-      </p>
+    <div className="job-stat-card">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+      {detail && <dd className="job-stat-note">{detail}</dd>}
     </div>
   )
 }
-function Select({ label, value, onChange, options }) {
-  return (
-    <label className="job-select">
-      <span>{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map((option) => (
-          <option key={option}>{option}</option>
-        ))}
-      </select>
-    </label>
-  )
-}
 
-// Company logo from the scraper, falling back to the company's initial if it is missing or fails to load.
 function CompanyLogo({ job }) {
   const [failed, setFailed] = useState(false)
   const logo = getSafeApplicationUrl(job.logo)
   return (
     <span className="job-placeholder-logo" aria-hidden="true">
       {logo && !failed ? (
-        <img
-          className="job-logo-image"
-          src={logo}
-          alt=""
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        job.company.slice(0, 1)
-      )}
+        <img className="job-logo-image" src={logo} alt="" loading="lazy" referrerPolicy="no-referrer"
+          onError={() => setFailed(true)} />
+      ) : job.company.slice(0, 1)}
     </span>
   )
 }
 
-export function JobCard({ job, saved, onSave, onDetails }) {
+function JobMeta({ job, detailed = false }) {
+  const details = [job.type, job.arrangement, job.experience, ...(detailed ? [job.domain, job.salary] : [])]
+  return (
+    <ul className="job-meta" role="list">
+      <li><MapPin aria-hidden="true" />{job.location}</li>
+      {[...new Set(details.filter(Boolean))].map((item) => <li key={item}>{item}</li>)}
+    </ul>
+  )
+}
+
+function SkillTags({ skills, label, more = 0 }) {
+  return (
+    <ul className="job-skills" role="list" aria-label={label}>
+      {skills.map((skill) => <li key={skill}>{skill}</li>)}
+      {more > 0 && <li className="job-skill-count">+{more} more</li>}
+    </ul>
+  )
+}
+
+function ApplyAction({ job }) {
   const safeUrl = getSafeApplicationUrl(job.applicationUrl)
+  if (!safeUrl) {
+    return <button type="button" className="button button--primary button--small" disabled>Apply unavailable</button>
+  }
+  return (
+    <a className="button button--primary button--small" href={safeUrl} target="_blank" rel="noopener noreferrer">
+      Apply Now <ExternalLink aria-hidden="true" />
+    </a>
+  )
+}
+
+export function JobCard({ job, saved, onSave, onDetails }) {
   return (
     <article className="job-card">
       <div className="job-card-top">
@@ -215,209 +76,132 @@ export function JobCard({ job, saved, onSave, onDetails }) {
           <h3>{job.title}</h3>
           <p>{job.company}</p>
         </div>
-        <button
-          type="button"
-          className={`bookmark-button ${saved ? 'is-saved' : ''}`}
-          aria-pressed={saved}
-          aria-label={
-            saved
-              ? `Remove ${job.title} from saved opportunities`
-              : `Save ${job.title}`
-          }
-          onClick={() => onSave(job)}
-        >
+        <button type="button" className={`bookmark-button${saved ? ' is-saved' : ''}`}
+          aria-pressed={saved} aria-label={saved ? `Remove ${job.title} from saved opportunities` : `Save ${job.title}`}
+          onClick={() => onSave(job)}>
           {saved ? <Check aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
         </button>
       </div>
-      <div className="job-meta">
-        {job.type && (
-          <span>
-            <BriefcaseBusiness aria-hidden="true" /> {job.type}
-          </span>
-        )}
-        <span>
-          <MapPin aria-hidden="true" /> {job.location}
-        </span>
-      </div>
+      <JobMeta job={job} />
+      {job.skills.length > 0 && (
+        <SkillTags skills={job.skills.slice(0, cardSkillLimit)} label="Opportunity skills"
+          more={job.skills.length - cardSkillLimit} />
+      )}
       <JobDescription description={job.description} preview />
       <div className="job-card-actions">
-        <button
-          type="button"
-          className="button button--secondary button--small"
-          onClick={() => onDetails(job)}
-        >
+        <button type="button" className="button button--secondary button--small"
+          aria-haspopup="dialog" onClick={(event) => onDetails(job, event.currentTarget)}>
           View Details
         </button>
-        {safeUrl ? (
-          <a
-            className="button button--primary button--small"
-            href={safeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Apply Now <ExternalLink aria-hidden="true" />
-          </a>
-        ) : (
-          <button
-            type="button"
-            className="button button--primary button--small"
-            disabled
-            title="Application link unavailable"
-          >
-            Apply unavailable
-          </button>
-        )}
+        <ApplyAction job={job} />
       </div>
     </article>
   )
 }
 
-export function JobDetails({ job, saved, onClose, onSave }) {
-  const safeUrl = getSafeApplicationUrl(job.applicationUrl)
+export function JobDetails({ job, saved, onClose, onSave, openerRef, fallbackRef }) {
+  const titleId = useId()
+  const scopeId = useId()
+  const dialog = useRef(null)
+  const backdropPress = useRef(false)
+  const sourceUrl = getSafeApplicationUrl(job.sourceUrl)
+
+  useEffect(() => {
+    const element = dialog.current
+    const opener = openerRef.current
+    const fallback = fallbackRef.current
+    element.showModal()
+    return () => {
+      element.close()
+      const target = opener?.isConnected ? opener : fallback
+      if (target?.isConnected) target.focus({ preventScroll: true })
+    }
+  }, [fallbackRef, openerRef])
+
   return (
-    <div className="job-dialog-backdrop">
-      <section
-        className="job-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="job-details-title"
-      >
-        <button
-          type="button"
-          className="dialog-close"
-          aria-label="Close opportunity details"
-          onClick={onClose}
-        >
-          <X aria-hidden="true" />
-        </button>
+    <dialog ref={dialog} className="job-dialog" aria-labelledby={titleId}
+      onCancel={(event) => { event.preventDefault(); onClose() }}
+      onPointerDown={(event) => { backdropPress.current = event.target === event.currentTarget }}
+      onClick={(event) => {
+        if (backdropPress.current && event.target === event.currentTarget) onClose()
+      }}>
+      <header className="job-dialog-header">
         <div className="job-dialog-heading">
           <CompanyLogo job={job} />
-          <div>
-            <p className="eyebrow">
-              {job.source ? `From ${job.source}` : 'Job opportunity'} · Posted{' '}
-              {job.posted}
-            </p>
-            <h2 id="job-details-title">{job.title}</h2>
-            <p>
-              {job.company} · {job.location}
-            </p>
+          <div className="job-card-heading">
+            <h2 id={titleId}>{job.title}</h2>
+            <p>{job.company}</p>
           </div>
         </div>
-        <div className="job-detail-meta">
-          {[job.type, job.arrangement, job.experience, job.salary]
-            .filter(Boolean)
-            .map((item) => (
-              <span key={item}>{item}</span>
-            ))}
-        </div>
+        <button type="button" className="job-dialog-close" aria-label="Close opportunity details" onClick={onClose}>
+          <X aria-hidden="true" />
+        </button>
+      </header>
+      <div className="job-dialog-body">
+        <JobMeta job={job} detailed />
+        <p className="job-posting-date">{job.source ? `From ${job.source} · ` : ''}Posted {job.posted}</p>
         <JobDescription description={job.description} />
-        {job.responsibilities.length > 0 && (
-          <DetailList title="Responsibilities" items={job.responsibilities} />
-        )}
-        {job.qualifications.length > 0 && (
-          <DetailList
-            title="Required qualifications"
-            items={job.qualifications}
-          />
-        )}
+        {job.responsibilities.length > 0 && <DetailList title="Responsibilities" items={job.responsibilities} />}
+        {job.qualifications.length > 0 && <DetailList title="Required qualifications" items={job.qualifications} />}
         {job.skills.length > 0 && (
-          <div>
+          <section className="job-detail-list">
             <h3>Skills</h3>
-            <div className="job-skills">
-              {job.skills.map((skill) => (
-                <span key={skill}>{skill}</span>
-              ))}
-            </div>
-          </div>
+            <SkillTags skills={job.skills} label="Opportunity skills" />
+          </section>
         )}
         <SkillMatch job={job} />
-        {getSafeApplicationUrl(job.sourceUrl) && (
+        {sourceUrl && (
           <p className="job-source-note">
-            <a
-              href={getSafeApplicationUrl(job.sourceUrl)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              View the original posting{job.source ? ` on ${job.source}` : ''}{' '}
-              <ExternalLink aria-hidden="true" />
+            <a href={sourceUrl} target="_blank" rel="noopener noreferrer">
+              View the original posting{job.source ? ` on ${job.source}` : ''} <ExternalLink aria-hidden="true" />
             </a>
           </p>
         )}
-        <div className="dialog-actions">
-          <button
-            type="button"
-            className={`button button--secondary button--small ${saved ? 'job-save-button--saved' : ''}`}
-            aria-pressed={saved}
-            aria-describedby="job-bookmark-scope"
-            onClick={() => onSave(job)}
-          >
-            {saved ? (
-              <Check aria-hidden="true" />
-            ) : (
-              <Bookmark aria-hidden="true" />
-            )}{' '}
+      </div>
+      <footer className="job-dialog-footer">
+        <div className="job-dialog-actions">
+          <button type="button" className={`button button--secondary button--small${saved ? ' job-save-button--saved' : ''}`}
+            aria-pressed={saved} aria-describedby={scopeId} onClick={() => onSave(job)}>
+            {saved ? <Check aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
             {saved ? 'Saved Opportunity' : 'Save Opportunity'}
           </button>
-          {safeUrl ? (
-            <a
-              className="button button--primary button--small"
-              href={safeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Apply Now <ExternalLink aria-hidden="true" />
-            </a>
-          ) : (
-            <button
-              type="button"
-              className="button button--primary button--small"
-              disabled
-            >
-              Apply unavailable
-            </button>
-          )}
+          <ApplyAction job={job} />
         </div>
-        <p className="job-bookmark-scope" id="job-bookmark-scope">
-          Bookmarks are kept for this tab session.
-        </p>
-      </section>
-    </div>
+        <p className="job-bookmark-scope" id={scopeId}>Bookmarks are kept for this tab session.</p>
+      </footer>
+    </dialog>
   )
 }
+
 function DetailList({ title, items }) {
   return (
-    <div className="job-detail-list">
+    <section className="job-detail-list">
       <h3>{title}</h3>
-      <ul>
-        {items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </div>
+      <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>
+    </section>
   )
 }
-// Real comparison from the backend: skills the job asks for that are (or are not) in the student's profile.
+
 function SkillMatch({ job }) {
   const matched = job.matched_skills || []
   const missing = job.skills_not_listed_in_profile || []
   if (!matched.length && !missing.length) return null
   return (
     <section className="job-skill-match">
-      <div>
-        <h3>Your skills for this job</h3>
-        <small>Based on the skills in your profile</small>
-      </div>
-      <div className="skill-match-grid">
-        {matched.map((skill) => (
-          <span key={`have-${skill}`} className="is-demonstrated">
-            In your profile · {skill}
-          </span>
-        ))}
-        {missing.map((skill) => (
-          <span key={`gap-${skill}`} className="needs-improvement">
-            Not in your profile · {skill}
-          </span>
-        ))}
+      <h3>Your skills for this job</h3>
+      <div className="job-skill-groups">
+        {matched.length > 0 && (
+          <div className="job-matched-skills">
+            <h4>In your profile</h4>
+            <SkillTags skills={matched} label="Skills in your profile" />
+          </div>
+        )}
+        {missing.length > 0 && (
+          <div>
+            <h4>Not listed in your profile</h4>
+            <SkillTags skills={missing} label="Skills not listed in your profile" />
+          </div>
+        )}
       </div>
       {missing.length > 0 && (
         <div className="job-skill-links">
@@ -429,33 +213,20 @@ function SkillMatch({ job }) {
   )
 }
 
-export function JobsEmpty({ saved = false, noJobs = false, onClear }) {
-  if (noJobs) {
-    // Jobs are collected only for the student's own role, so there is nothing to broaden or clear.
-    return (
-      <div className="job-empty-state">
-        <BriefcaseBusiness aria-hidden="true" />
-        <h3>No jobs</h3>
-      </div>
-    )
-  }
+export function JobsEmpty({ saved, noJobs, onClear }) {
+  const title = saved ? 'No saved opportunities yet' : noJobs ? 'No opportunities yet' : 'No matching opportunities'
+  const description = saved
+    ? 'Save an opening to find it here during this session.'
+    : noJobs
+      ? 'Search for the latest openings for your target role.'
+      : 'Try another search or clear the filters.'
   return (
     <div className="job-empty-state">
       <BriefcaseBusiness aria-hidden="true" />
-      <h3>
-        {saved ? 'No saved opportunities yet' : 'No matching opportunities'}
-      </h3>
-      <p>
-        {saved
-          ? 'Save an opportunity while exploring to find it here during this session.'
-          : 'Try a broader search or clear one or more filters.'}
-      </p>
-      {!saved && (
-        <button
-          type="button"
-          className="button button--secondary button--small"
-          onClick={onClear}
-        >
+      <h3>{title}</h3>
+      <p>{description}</p>
+      {!saved && !noJobs && (
+        <button type="button" className="button button--secondary button--small" onClick={onClear}>
           Clear filters
         </button>
       )}

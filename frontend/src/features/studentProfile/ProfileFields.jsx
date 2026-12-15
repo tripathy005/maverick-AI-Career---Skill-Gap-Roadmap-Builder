@@ -138,8 +138,8 @@ function DetailedList({ name, type, items, options }) {
   return <Tags items={items} />
 }
 
-export function ProfileValues({ section, values, options, detailed = false }) {
-  const target = detailed && section.fields.find((field) => field.name === 'target_job_role')
+export function ProfileValues({ section, values, options, detailed = false, review = false }) {
+  const target = detailed && !review && section.fields.find((field) => field.name === 'target_job_role')
   const fields = target ? [target, ...section.fields.filter((field) => field !== target)] : section.fields
   return <dl className={`student-summary${detailed ? ' student-summary--detailed' : ''}`}>
     {fields.map(({ name, label, type }) => {
@@ -156,13 +156,13 @@ export function ProfileValues({ section, values, options, detailed = false }) {
             : <><strong>{item.title}</strong><div>{item.description}</div>{item.technologies_used?.length > 0 && <div>{item.technologies_used.join(', ')}</div>}</>}
         </li>)}</ul> : 'None provided'
       }
-      if (detailed && name === 'has_previous_projects') return null
+      if (detailed && !review && name === 'has_previous_projects') return null
       const wide = detailed && (type === 'list' || type === 'projects' || name === 'target_job_role')
       const group = detailed && ['list', 'projects', 'knowledge'].includes(type)
       const classes = [
         wide && 'student-profile-detail--wide',
         group && 'student-profile-detail--group',
-        detailed && name === 'target_job_role' && 'student-profile-detail--target',
+        detailed && !review && name === 'target_job_role' && 'student-profile-detail--target',
       ].filter(Boolean).join(' ')
       return <div key={name} className={classes || undefined}><dt>{label}</dt><dd>{content}</dd></div>
     })}

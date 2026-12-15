@@ -7,13 +7,13 @@ import {
   Filter,
   ListVideo,
   PlayCircle,
-  Search,
   Trash2,
   Video,
   X,
 } from 'lucide-react'
 import { isSafeExternalUrl } from '../../utils/resourceValidation.js'
 import { defaultLearningFilters } from '../../hooks/useLearningFilters.js'
+import { FilterField, FilterSearch, FilterSheet } from '../common/FilterControls.jsx'
 
 const categoryIcons = {
   Videos: Video,
@@ -223,25 +223,12 @@ export function SavedResources({ resources, onAction, pendingIds }) {
   )
 }
 
-function FilterField({ field, value, onChange }) {
-  const [key, label, options] = field
-  return (
-    <label className="learning-filter">
-      <span>{label}</span>
-      <select value={value} onChange={(event) => onChange(key, event.target.value)}>
-        {options.map((option) => <option key={option}>{option}</option>)}
-      </select>
-    </label>
-  )
-}
-
 export function LearningFilters({
   filters, resources, activeFilterCount, onUpdate, onApply, onClear, resultCount,
 }) {
   const dialog = useRef(null)
   const trigger = useRef(null)
   const search = useRef(null)
-  const backdropPress = useRef(false)
   const [draft, setDraft] = useState(null)
   const skills = [...new Set(resources.flatMap((resource) => resource.skills))].sort()
   const fields = [
@@ -273,17 +260,8 @@ export function LearningFilters({
   return (
     <div className="learning-toolbar" role="search" aria-label="Find learning resources">
       <div className="learning-toolbar-top">
-        <label className="learning-search">
-          <Search aria-hidden="true" />
-          <span className="sr-only">Search resources by title, skill or provider</span>
-          <input
-            ref={search}
-            type="search"
-            value={filters.query}
-            onChange={(event) => onUpdate('query', event.target.value)}
-            placeholder="Search resources"
-          />
-        </label>
+        <FilterSearch inputRef={search} label="Search resources by title, skill or provider"
+          value={filters.query} placeholder="Search resources" onChange={(value) => onUpdate('query', value)} />
         <button
           ref={trigger}
           className="button button--secondary learning-filter-trigger"
@@ -313,46 +291,14 @@ export function LearningFilters({
         )}
       </div>
 
-      <dialog
-        ref={dialog}
-        id="learning-filter-dialog"
-        className="learning-filter-dialog"
-        aria-labelledby="learning-filters-title"
-        onClose={closeFilters}
-        onPointerDown={(event) => { backdropPress.current = event.target === event.currentTarget }}
-        onClick={(event) => {
-          if (backdropPress.current && event.target === event.currentTarget) dialog.current.close()
-        }}
-      >
-        <form onSubmit={(event) => {
-          event.preventDefault()
-          if (draft) onApply(draft)
-          dialog.current.close()
-        }}>
-          <header>
-            <h3 id="learning-filters-title">Filter resources</h3>
-            <button type="button" className="learning-dialog-close" aria-label="Close filters" autoFocus onClick={() => dialog.current.close()}>
-              <X aria-hidden="true" />
-            </button>
-          </header>
-          <div className="learning-filter-body">
-            {fields.map((field) => (
-              <FilterField
-                key={field[0]}
-                field={field}
-                value={(draft || filters)[field[0]]}
-                onChange={(key, value) => setDraft((current) => ({ ...current, [key]: value }))}
-              />
-            ))}
-          </div>
-          <footer>
-            <button type="button" className="button button--secondary" onClick={() => setDraft(selectionFrom(defaultLearningFilters))}>
-              Reset filters
-            </button>
-            <button type="submit" className="button button--primary">Apply filters</button>
-          </footer>
-        </form>
-      </dialog>
+      <FilterSheet id="learning-filter-dialog" dialogRef={dialog} title="Filter resources"
+        onClose={closeFilters} onApply={() => { if (draft) onApply(draft) }}
+        onReset={() => setDraft(selectionFrom(defaultLearningFilters))}>
+        {fields.map((field) => (
+          <FilterField key={field[0]} field={field} value={(draft || filters)[field[0]]}
+            onChange={(key, value) => setDraft((current) => ({ ...current, [key]: value }))} />
+        ))}
+      </FilterSheet>
     </div>
   )
 }

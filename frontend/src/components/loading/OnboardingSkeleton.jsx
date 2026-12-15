@@ -11,22 +11,23 @@ export default function OnboardingSkeleton() {
           <p className="grow"><Skeleton className="mx-auto" width="12rem" height="0.75rem" /></p>
           <Skeleton width="4rem" height="0.875rem" />
         </header>
-        <div className="onboarding-progress">
-          <div className="onboarding-progress-top gap-2">
-            <Skeleton width="5rem" height="0.875rem" />
-            <Skeleton width="6rem" height="0.875rem" />
-          </div>
-          <div className="stepper">
-            {[...sections.map(({ title }) => title), 'Review'].map((title) => (
-              <div key={title} className="stepper-item min-w-0">
-                <Skeleton />
-                <small className="relative z-1 min-w-0 grow"><Skeleton width="5rem" height="0.75rem" /></small>
-              </div>
-            ))}
-          </div>
+        <div className="stepper">
+          {[...sections.map(({ title }) => title), 'Review'].map((title) => (
+            <div key={title} className="stepper-item">
+              <Skeleton width="2.25rem" height="2.25rem" radius="50%" />
+              <Skeleton width="5rem" height="0.75rem" />
+            </div>
+          ))}
         </div>
-        <div className="onboarding-card student-form">
-          <Skeleton width="10rem" height="1.75rem" />
+        <div className="onboarding-card student-form onboarding-form">
+          <div className="onboarding-card-heading">
+            <div className="onboarding-title-row">
+              <Skeleton width="10rem" height="1.75rem" />
+              <Skeleton width="5rem" height="0.875rem" />
+            </div>
+            <Skeleton className="onboarding-mobile-progress" height="0.375rem" />
+            <Skeleton width="19rem" height="0.875rem" />
+          </div>
           <div className="student-fields">
             {sections[0].fields.map(({ name }) => (
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" key={name}>
