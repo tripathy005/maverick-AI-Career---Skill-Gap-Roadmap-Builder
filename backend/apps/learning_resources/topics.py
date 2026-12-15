@@ -14,7 +14,8 @@ from time import monotonic
 
 from django.utils import timezone
 
-from apps.ai_engine.openrouter import OpenRouterClient, OpenRouterError
+from apps.ai_engine.openrouter import OpenRouterError
+from apps.ai_engine.providers import InvalidOutput, get_ai_client
 from apps.onboarding.options import TARGET_JOB_ROLES
 
 from .models import TopicPlan
@@ -93,10 +94,6 @@ class TopicStats:
         )
 
 
-def get_ai_client():
-    return OpenRouterClient.from_environment()
-
-
 def clean_topics(raw, skill):
     """Validate one item's topic list. Returns a cleaned list (possibly empty)."""
     if not isinstance(raw, list):
@@ -143,6 +140,20 @@ def _build_messages(batch):
     ]
 
 
+def _validated_batch(payload, batch):
+    items = payload.get("items")
+    results = {}
+    for item in items if isinstance(items, list) else []:
+        index = item.get("key") if isinstance(item, dict) else None
+        if type(index) is int and 0 <= index < len(batch):
+            results.setdefault(index, item.get("topics"))
+    valid = [clean_topics(results.get(index), skill) for index, (_, skill, _) in enumerate(batch)]
+    # Keep valid partial batches, just as the existing collection does.
+    if not any(valid):
+        raise InvalidOutput()
+    return valid
+
+
 def ensure_topic_plans(plans, *, now=None):
     """Generate missing or stale topic plans for the plans' (role, skill, level) keys.
 
@@ -174,7 +185,7 @@ def ensure_topic_plans(plans, *, now=None):
     try:
         client = get_ai_client()
     except OpenRouterError:
-        stats.disabled_reason = "OpenRouter is not configured."
+        stats.disabled_reason = "The AI provider selection is not configured."
         stats.skipped = len(missing)
         return stats
 
@@ -186,30 +197,30 @@ def ensure_topic_plans(plans, *, now=None):
             stats.skipped += sum(len(rest) for rest in batches[number:])
             break
         try:
-            payload = client.chat_json(_build_messages(batch), json_schema=response_json_schema(len(batch)),
-                                       deadline=deadline, temperature=0.3)
+            results, model = client.generate(
+                lambda: _build_messages(batch), lambda payload: _validated_batch(payload, batch),
+                json_schema=response_json_schema(len(batch)), deadline=deadline, temperature=0.3,
+                attempts=2 if client.primary == "deepseek" else 1, operation="learning_topics",
+            )
         except OpenRouterError as error:
             logger.warning("Topic planning provider failure.", extra={"ai_error": error.code})
+            if error.code == "configuration" and not stats.generated and not stats.failed:
+                stats.disabled_reason = "The AI provider is not configured."
+                stats.skipped += sum(len(rest) for rest in batches[number:])
+                break
             stats.failed += len(batch)
             stats.errors.append(error.code)
-            if error.code in {"provider_auth", "provider_quota"}:
+            if error.code in {"configuration", "provider_auth", "provider_quota"}:
                 stats.skipped += sum(len(rest) for rest in batches[number + 1:])
                 break
             continue
-        items = payload.get("items") if isinstance(payload, dict) else None
-        results = {}
-        for item in items if isinstance(items, list) else []:
-            index = item.get("key") if isinstance(item, dict) else None
-            if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(batch):
-                results.setdefault(index, item.get("topics"))
-        for index, (role, skill, level) in enumerate(batch):
-            topics = clean_topics(results.get(index), skill)
+        for (role, skill, level), topics in zip(batch, results):
             if not topics:
                 stats.failed += 1
                 continue
             TopicPlan.objects.update_or_create(
                 role=role, skill=skill, level=level,
-                defaults={"topics": topics, "ai_model": client.model, "prompt_version": PROMPT_VERSION,
+                defaults={"topics": topics, "ai_model": model, "prompt_version": PROMPT_VERSION,
                           "generated_at": now},
             )
             stats.generated += 1

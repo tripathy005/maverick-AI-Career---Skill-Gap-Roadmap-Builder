@@ -76,6 +76,24 @@ Production settings force secure cookies. Keep CORS and CSRF origins explicit;
 do not use wildcard origins with credentials. `DATABASE_URL` must point to the
 approved production Neon database, not the development database.
 
+## Configure AI providers
+
+An existing OpenRouter deployment can keep its current settings. To activate DeepSeek first, set the following server-side values and retain the working `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, and `OPENROUTER_BASE_URL` for fallback.
+
+```dotenv
+AI_PRIMARY_PROVIDER=deepseek
+AI_FALLBACK_PROVIDER=openrouter
+DEEPSEEK_API_KEY=<your-private-DeepSeek-key>
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-flash
+```
+
+- **Local.** Add the values to the ignored `backend/.env`. From `backend`, run `.\.venv\Scripts\python.exe manage.py check`, then restart Django with `.\.venv\Scripts\python.exe manage.py runserver`.
+- **Render.** Open the existing Django service, select **Environment**, add the five values above, save, and redeploy the reviewed revision manually. Keep provider keys in the backend service only. At `DJANGO_LOG_LEVEL=INFO`, filter Render logs for `maverick.ai` and correlate assessment events using `X-Request-ID`.
+- **Rollback.** Set `AI_PRIMARY_PROVIDER=openrouter` and `AI_FALLBACK_PROVIDER=none`, then restart the local service or redeploy the Render service. Existing models and published records remain readable.
+
+DeepSeek bills input and output tokens. Account concurrency limits apply, and rate-limit responses may still affect generation. Use a funded account and check the current [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/) and [provider limits](https://api-docs.deepseek.com/quick_start/rate_limit/). A live smoke test uses provider credits and requires approval. See the [fallback and timeout rules](ASSESSMENTS.md#ai-providers).
+
 ## Backend origin protection
 
 The Render hostname is publicly reachable. In production, Django can require

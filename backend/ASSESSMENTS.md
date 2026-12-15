@@ -1,12 +1,12 @@
 # AI career growth assessments
 
-The `apps.assessments` app generates role-specific 10-question multiple-choice assessments with OpenRouter, keeps the answer key on the server, scores submissions, and tracks a cumulative career growth score. The OpenRouter client is isolated in `apps/ai_engine/openrouter.py`.
+The `apps.assessments` app generates 10-question multiple-choice assessments for the active roadmap checkpoint, keeps the answer key on the server, scores submissions, and tracks a cumulative career growth score. The backend provider selector also serves roadmap generation and the Learning Hub topic planner.
 
 ## Workflow
 
 1. The student completes onboarding. The target role comes from `OnboardingProfile.target_job_role`.
 2. The student creates a career roadmap (see [ROADMAPS.md](ROADMAPS.md)). Without one, generation returns `409 ROADMAP_REQUIRED`.
-3. `POST /api/v1/assessments/generate/` finds the student's active checkpoint, checks the daily limit and takes a per-student generation lease. It then picks the next difficulty level, calls OpenRouter with no database locks held, validates the result against the checkpoint's scope, deduplicates it against the last exam and publishes the assessment in one transaction.
+3. `POST /api/v1/assessments/generate/` finds the student's active checkpoint, acquires a per-student generation lease and checks the daily limit. It then picks the next difficulty, calls the configured AI provider with no row lock held across the request, validates the checkpoint scope and question uniqueness, and publishes the assessment in one transaction.
 4. The student receives the questions and options only. The frontend shows them one at a time. Each answer is sent to `POST /api/v1/assessments/{id}/answer/`, which locks it and reveals that question's correct answer and explanation. Unanswered questions never expose their answer key.
 5. The 10th answer (or `POST /api/v1/assessments/{id}/submit/` with all 10 answers at once) evaluates the answers on the server. In one transaction it stores answers, the result, growth history and the new growth score, and updates checkpoint progress.
 6. `GET /api/v1/assessments/{id}/result/` returns the score and a full 10-question answer review.
@@ -64,16 +64,27 @@ The rule is to prevent repeats of the last exam, not to guarantee uniqueness acr
 - **Close paraphrases:** a Jaccard similarity of content words, with a threshold of 0.8, against the same questions and within the new assessment. This is a lexical safeguard, not a guarantee of semantic uniqueness.
 - **Older questions:** a question from an older exam may appear again. The former lifetime unique constraint on `(student, target_role, fingerprint)` was removed in migration `0003_checkpoint_scope`.
 - **Retries:** repeated candidates are fed back to the model as `avoid_questions` on the next attempt.
-- **Attempt limit:** at most `ASSESSMENT_MAX_GENERATION_ATTEMPTS` (default 3) AI calls, all within `ASSESSMENT_GENERATION_TIMEOUT_SECONDS`. If no valid, unique set is produced, the API returns `AI_GENERATION_FAILED` (503) and publishes nothing.
+- **Attempt limit.** `ASSESSMENT_MAX_GENERATION_ATTEMPTS` (default 3) caps candidate attempts in OpenRouter-only mode. In DeepSeek-first mode it caps primary candidate attempts at two, with one extra request reserved for an eligible fallback. If all candidates fail validation, the API returns `AI_GENERATION_FAILED` (503) and publishes nothing.
 
-## OpenRouter integration
+## AI providers
 
-- **Configuration:** `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` (HTTPS only) and `OPENROUTER_MODEL` come from the server environment. The key is excluded from `repr`, logs and error messages.
-- **Request handling:** assessment generation allows at most one transport retry on the first candidate request, subject to the configured retry limit. Regeneration attempts have no transport retries. A provider cooldown above 10 seconds ends the request so the service never retries before the provider's requested cooldown. Credential and quota failures are terminal for the current request. HTTP redirects are refused and responses are capped at 2 MB.
-- **Output format:** the request sends a strict JSON-schema `response_format`. A JSON object wrapped in a Markdown fence is unwrapped, but the content is still fully validated.
-- **Validation:** `validation.py` requires exactly 10 questions numbered 1–10, options A–D that are distinct and non-empty, one correct key among A–D, the requested difficulty, known question types, length limits, no control characters, and no unexpected fields.
-- **Prompt:** the compact `assessment-v4` prompt lives in `prompts.py`. Student data goes in a separate user message as JSON. The structured output schema and server-side validation still govern publication.
-- **Data minimization:** the prompt includes role, domain, experience level, difficulty, the active checkpoint (title, description, objectives, scope, topics and skills) and the last submitted exam for that checkpoint. It excludes name, email, college, project descriptions, self-reported skills and certifications, and older exam history. Prompts and answer keys are never logged.
+The [provider selector](apps/ai_engine/providers.py) defaults to OpenRouter when the provider settings are absent. Set `AI_PRIMARY_PROVIDER=deepseek` to use DeepSeek first and `AI_FALLBACK_PROVIDER=openrouter` to enable fallback. Use `AI_FALLBACK_PROVIDER=none` for a single-provider deployment. Both providers run from Django and use the same application validators and atomic publication logic.
+
+DeepSeek uses `https://api.deepseek.com/chat/completions` with bearer authentication and defaults to `deepseek-flash`. The adapter disables thinking, keeps `safety_check=high`, and includes the existing JSON schema in the prompt. It omits `response_format` because a synthetic request with high safety review returned HTTP 400 with `json_object`, then returned HTTP 200 and valid JSON when that field was omitted. The shared parser still requires a JSON object. OpenRouter keeps its configured model and structured-output request. Django checks all ten questions, checkpoint scope, difficulty, options, answer keys, explanations, and duplicates for both providers. [DeepSeek API reference](https://api-docs.deepseek.com/api/create-chat-completion/) · [DeepSeek content safety](https://api-docs.deepseek.com/guides/safety/)
+
+| DeepSeek-first outcome | Behavior |
+| --- | --- |
+| Valid response | Use DeepSeek and end provider selection. |
+| Rate limit, temporary service error, connection error, or timeout | Try OpenRouter once if time remains. |
+| Empty, truncated, malformed, or invalid content | Allow one DeepSeek recovery attempt if the configured attempt count and budget permit. If still unusable, try OpenRouter once and apply the same validator. |
+| Missing configuration, rejected credentials, insufficient balance, invalid provider request or model, unverified TLS certificate, or content refusal | End the request with a controlled API error. |
+| Application input, authorization, quota, lease, or database failure | Keep the existing application response. Provider fallback only handles provider or output failures. |
+
+Each assessment or roadmap request uses one 90-second default AI budget, capped at 110 seconds. With fallback enabled, DeepSeek gets up to 60% of the remaining budget. A temporary failure can hand off sooner, and OpenRouter gets the remaining time up to its existing per-attempt timeout. The DeepSeek-first path has at most two primary requests and one fallback request. OpenRouter-only mode retains its configured transport retry limits. Both clients refuse redirects, cap responses at 2 MiB, and use bounded socket reads. Cold starts, upstream network handling, and database work can add to end-to-end latency. A timed-out provider may still finish processing and bill for its request. The application counts only a published assessment toward the student's daily allowance.
+
+The assessment prompt includes role, domain, experience level, difficulty, the active checkpoint, and limited question and answer context from the most recent submitted exam for that checkpoint. Roadmaps use role-level data. Learning topics use role, skill, and level. Names, account credentials, uploaded documents, and contact details are excluded. Enabling DeepSeek adds an external recipient for this assessment and role context. Review applicable provider terms and data-handling requirements before enabling it for production students.
+
+Look for `maverick.ai` events in backend logs. Failed attempts include the exact upstream `provider_status` when available, an allowlisted `provider_reason`, and the existing `ai_error` classification. When a provider reports an error inside an HTTP 200 response, `provider_error_status` records the distinct numeric status from the error object. Unknown rejections use `request_rejected`. Correlate these lines with the assessment response's `X-Request-ID`. Prompts, raw provider responses, answer keys, and credentials are excluded. See the [local and Render setup and rollback instructions](DEPLOYMENT.md#configure-ai-providers).
 
 Question skills use the learning-resource vocabulary, because roadmap checkpoints store canonical skill keys. The validator maps names like "Python Fundamentals" to `Python` and rejects skills outside the checkpoint. Submitted answers feed the per-skill learning stages described in [LEARNING_RESOURCES.md](LEARNING_RESOURCES.md), and the skill-gap report described in [ROADMAPS.md](ROADMAPS.md).
 
@@ -140,7 +151,14 @@ Rate limits, in addition to the daily cap: generation is limited to 10 requests 
 
 | Variable | Default |
 | --- | --- |
-| `OPENROUTER_API_KEY` | Required |
+| `AI_PRIMARY_PROVIDER` | `openrouter` unless explicitly set to `deepseek` |
+| `AI_FALLBACK_PROVIDER` | `openrouter` with DeepSeek primary, or `none` |
+| `DEEPSEEK_API_KEY` | Required when DeepSeek is selected |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` |
+| `DEEPSEEK_MODEL` | `deepseek-flash` |
+| `DEEPSEEK_TIMEOUT_SECONDS` | 60, subject to the shared budget |
+| `DEEPSEEK_MAX_OUTPUT_TOKENS` | 8192 |
+| `OPENROUTER_API_KEY` | Required when OpenRouter is primary or fallback |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` |
 | `OPENROUTER_MODEL` | `meta/muse-ember-1.1:free` |
 | `OPENROUTER_TIMEOUT_SECONDS` | 60, per HTTP attempt |
@@ -149,7 +167,7 @@ Rate limits, in addition to the daily cap: generation is limited to 10 requests 
 | `ASSESSMENT_TIMEZONE` | `Asia/Kolkata` |
 | `ASSESSMENT_DAILY_LIMIT` | 5 |
 | `ASSESSMENT_EXPIRY_MINUTES` | 60 |
-| `ASSESSMENT_GENERATION_TIMEOUT_SECONDS` | 90, the total budget for all AI attempts |
+| `ASSESSMENT_GENERATION_TIMEOUT_SECONDS` | 90 for all providers combined, capped at 110 |
 | `ASSESSMENT_MAX_GENERATION_ATTEMPTS` | 3 |
 
 Generation runs inside the request, because no background worker is approved. `backend/gunicorn.conf.py` raises gunicorn's worker timeout to 120 seconds, above the generation budget. See [DEPLOYMENT.md](DEPLOYMENT.md).

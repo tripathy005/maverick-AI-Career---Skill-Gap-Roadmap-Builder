@@ -45,7 +45,7 @@ Learning resources are stored only in PostgreSQL. Nothing from this pipeline is 
    - A skill is marked weak below 50% overall, and weak skills are searched first.
    - Skills with fewer than 3 answers keep the self-reported onboarding level.
    - Stages describe what to learn next. They are not proof of mastery.
-2. **AI topics.** For each distinct (role, skill, level) among the students' top 5 skills, `topics.py` asks OpenRouter for 2–5 next topics, for example Python at intermediate → `decorators`, `generators`, `asyncio basics`.
+2. **AI topics.** For each distinct (role, skill, level) among the students' top five skills, `topics.py` uses the [configured AI provider](ASSESSMENTS.md#ai-providers) to generate validated topics such as `decorators` or `generators`. The existing GitHub Actions job supplies OpenRouter settings, so it continues using OpenRouter. A manually run collection inherits its backend process environment.
    - Up to 8 combinations are sent per AI call, with at most `LEARNING_TOPIC_MAX_AI_CALLS` calls within `LEARNING_TOPIC_TIMEOUT_SECONDS`.
    - Each topic must be 1–5 plain words, with no URLs, quotes, colons or search operators, and not just the skill name.
    - Results are cached in `TopicPlan` and shared by every student at the same stage. They are refreshed after `LEARNING_TOPIC_TTL_DAYS`.

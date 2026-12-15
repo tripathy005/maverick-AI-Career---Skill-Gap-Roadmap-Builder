@@ -14,7 +14,8 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from apps.ai_engine.openrouter import OpenRouterClient, OpenRouterError
+from apps.ai_engine.openrouter import OpenRouterError
+from apps.ai_engine.providers import INVALID_OUTPUT, InvalidOutput, get_ai_client
 from apps.onboarding import options as onboarding_options
 from apps.onboarding.models import OnboardingProfile
 from apps.roadmaps import services as roadmap_services
@@ -36,10 +37,11 @@ PROMPT_ANSWER_CHARS = 200
 PROMPT_AVOID_QUESTIONS = 30
 
 
-def log_timing(phase, started):
+def log_timing(phase, started, *, outcome=None):
     logger.info("Assessment generation timing.", extra={
         "assessment_phase": phase, "elapsed_ms": round((monotonic() - started) * 1000),
         "request_id": request_id.get(),
+        "assessment_outcome": outcome,
     })
 
 
@@ -49,10 +51,6 @@ class GenerationRejected(Exception):
         self.status = status
         self.extra = extra
         super().__init__(message)
-
-
-def get_ai_client():
-    return OpenRouterClient.from_environment()
 
 
 def unavailable(error):
@@ -230,45 +228,17 @@ def _generate_with_lease(student, profile, role, checkpoint, timeout, token):
         .order_by("assessment_id", "question_number").values_list("fingerprint", "question_text")
     )
 
-    try:
-        client = get_ai_client()
-    except OpenRouterError as error:
-        raise unavailable(error) from None
-
     submitted_texts = {q.question_text for q in previous_exam.questions.all()} if previous_exam else set()
     context = build_student_context(
         profile, plan, role, checkpoint, previous_exam,
         [text for _, text in history if text not in submitted_texts],
     )
     schema = response_json_schema(context["allowed_skills"], context["allowed_topics"], difficulty=plan.level)
-    # These Muse Ember endpoints support explicit effort. Reserve more of the
-    # existing output budget for the ten questions and their explanations.
-    reasoning_effort = "low" if client.model in {"meta/muse-ember-1.1", "meta/muse-ember-1.1:free"} else None
     log_timing("context", started)
     deadline = started + timeout
-    questions = None
-    for attempt in range(1, policy.max_generation_attempts() + 1):
-        if monotonic() >= deadline - 2:
-            break
-        started = monotonic()
-        messages = build_messages(context)
-        log_timing("prompt", started)
-        started = monotonic()
-        try:
-            payload = client.chat_json(
-                messages, json_schema=schema, deadline=deadline, max_retries=1 if attempt == 1 else 0,
-                reasoning_effort=reasoning_effort,
-            )
-        except OpenRouterError as error:
-            if error.code == "malformed_json" or (error.code == "invalid_response" and monotonic() < deadline - 5):
-                logger.warning("Invalid provider output.", extra={
-                    "ai_error": error.code, "attempt": attempt, "request_id": request_id.get(),
-                })
-                continue
-            raise unavailable(error) from None
-        finally:
-            log_timing("provider", started)
-        started = monotonic()
+
+    def validate(payload):
+        validation_started = monotonic()
         try:
             candidates = validate_assessment(
                 payload, requested_difficulty=plan.level, allowed_skills=context["allowed_skills"],
@@ -277,39 +247,43 @@ def _generate_with_lease(student, profile, role, checkpoint, timeout, token):
         except InvalidAssessment as error:
             # Validator messages consist of fixed rules, never provider-written text.
             context["output_correction"] = str(error)
-            logger.warning("AI assessment failed validation.", extra={
-                "ai_error": "validation", "attempt": attempt, "request_id": request_id.get(),
-            })
-            continue
+            raise InvalidOutput() from None
         finally:
-            log_timing("validation", started)
-        started = monotonic()
+            log_timing("validation", validation_started)
+        dedup_started = monotonic()
         duplicates = find_duplicates(candidates, history)
-        log_timing("dedup", started)
+        log_timing("dedup", dedup_started)
         if duplicates:
-            logger.info("AI assessment contained repeated questions.", extra={
-                "ai_error": "duplicate_questions", "attempt": attempt, "request_id": request_id.get(),
-            })
             context["avoid_questions"] = (
                 [candidates[index]["question_text"][:PROMPT_TEXT_CHARS] for index in sorted(duplicates)]
                 + context["avoid_questions"]
             )[:PROMPT_AVOID_QUESTIONS]
-            continue
-        questions = candidates
-        break
+            raise InvalidOutput("duplicate_questions")
+        return candidates
 
-    if questions is None:
+    try:
+        questions, model = get_ai_client().generate(
+            lambda: build_messages(context), validate, json_schema=schema,
+            deadline=deadline, attempts=policy.max_generation_attempts(), operation="assessment",
+            request_id=request_id.get(), assessment_options=True,
+        )
+    except OpenRouterError as error:
+        if error.code not in INVALID_OUTPUT:
+            raise unavailable(error) from None
         raise GenerationRejected(
             "AI_GENERATION_FAILED",
             "We could not generate a valid assessment right now. No daily attempt was used. Please try again.",
             503,
             generation_failed=True,
-        )
+        ) from None
     started = monotonic()
+    outcome = "failed"
     try:
-        return publish(student, profile, role, plan, checkpoint, questions, client.model, token)
+        assessment = publish(student, profile, role, plan, checkpoint, questions, model, token)
+        outcome = "published"
+        return assessment
     finally:
-        log_timing("publication", started)
+        log_timing("publication", started, outcome=outcome)
 
 
 def publish(student, profile, role, plan, checkpoint, questions, model_name, token):

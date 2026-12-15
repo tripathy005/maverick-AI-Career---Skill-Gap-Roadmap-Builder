@@ -35,7 +35,8 @@ def expiry_minutes():
 
 
 def generation_timeout_seconds():
-    return _bounded_int("ASSESSMENT_GENERATION_TIMEOUT_SECONDS", 90, 10, 300)
+    # Leave time for API publication and serialization before the 120-second ingress/worker limit.
+    return min(_bounded_int("ASSESSMENT_GENERATION_TIMEOUT_SECONDS", 90, 10, 300), 110)
 
 
 def max_generation_attempts():

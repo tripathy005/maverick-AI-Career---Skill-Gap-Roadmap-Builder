@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import logging
 import os
+import re
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
+from apps.ai_engine.openrouter import RejectionReason
 from common.recovery_diagnostics import LOGGER_NAME as RECOVERY_LOGGER_NAME, RecoveryEvent
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -346,15 +348,51 @@ class SafeConsoleFormatter(logging.Formatter):
             elapsed = getattr(record, "elapsed_ms", None)
             if phase in ("authentication", "eligibility", "context", "prompt", "provider", "validation", "dedup", "publication", "total", "api") and type(elapsed) is int:
                 message += f" phase={phase} elapsed_ms={elapsed}"
+            outcome = getattr(record, "assessment_outcome", None)
+            if phase == "publication" and outcome in ("published", "failed"):
+                message += f" outcome={outcome}"
             assessment_id = getattr(record, "request_id", None)
             if isinstance(assessment_id, str) and len(assessment_id) == 32 and all(c in "0123456789abcdef" for c in assessment_id):
                 message += f" request_id={assessment_id}"
+        if record.name == "maverick.ai":
+            event = getattr(record, "ai_event", None)
+            if event in ("selected", "response", "validated", "invalid_output", "attempt_failed", "transport_retry", "fallback",
+                         "completed", "failed"):
+                message += f" event={event}"
+            operation = getattr(record, "ai_operation", None)
+            if operation in ("assessment", "roadmap", "learning_topics"):
+                message += f" operation={operation}"
+            provider = getattr(record, "ai_provider", None)
+            if provider in ("deepseek", "openrouter"):
+                message += f" provider={provider}"
+            model = getattr(record, "ai_model", None)
+            if (
+                isinstance(model, str) and not model.lower().startswith("sk-")
+                and re.fullmatch(r"[\w./:-]{1,120}", model, re.ASCII)
+            ):
+                message += f" model={model}"
+            correlation = getattr(record, "request_id", None)
+            if isinstance(correlation, str) and re.fullmatch(r"[0-9a-f]{32}", correlation):
+                message += f" request_id={correlation}"
+            elapsed = getattr(record, "elapsed_ms", None)
+            if type(elapsed) is int and elapsed >= 0:
+                message += f" elapsed_ms={elapsed}"
+            provider_status = getattr(record, "ai_http_status", None)
+            if type(provider_status) is int and 100 <= provider_status <= 599:
+                message += f" provider_status={provider_status}"
+            reported_status = getattr(record, "ai_reported_status", None)
+            if type(reported_status) is int and 100 <= reported_status <= 599:
+                message += f" provider_error_status={reported_status}"
+            reason = getattr(record, "ai_rejection_reason", None)
+            if isinstance(reason, RejectionReason):
+                message += f" provider_reason={reason.value}"
         if record.name in ("maverick.assessments", "maverick.ai"):
             code = getattr(record, "ai_error", None)
             if code in (
                 "provider_auth", "provider_quota", "rate_limited", "provider_unavailable",
                 "provider_rejected", "provider_error", "timeout", "output_truncated",
                 "invalid_response", "malformed_json", "validation", "configuration", "duplicate_questions",
+                "content_filtered", "provider_tls",
             ):
                 message += f" ai_error={code}"
                 attempt = getattr(record, "attempt", None)
