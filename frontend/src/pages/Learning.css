@@ -89,8 +89,7 @@
 
 .learning-toolbar,
 .learning-toolbar-top,
-.learning-filter-inline,
-.learning-filter-body {
+.learning-filter-inline {
   display: grid;
   min-inline-size: 0;
   gap: 0.75rem;
@@ -105,52 +104,8 @@
   align-items: end;
 }
 
-.learning-search {
-  position: relative;
+.learning-toolbar-top .filter-search {
   grid-column: 1 / -1;
-  min-inline-size: 0;
-}
-
-.learning-search svg {
-  position: absolute;
-  inset-inline-start: 0.75rem;
-  inset-block-start: calc(50% - 0.5rem);
-  pointer-events: none;
-  color: var(--color-text-secondary);
-}
-
-.learning-search input,
-.learning-filter select {
-  inline-size: 100%;
-  min-inline-size: 0;
-  min-block-size: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-  background: var(--color-background);
-  color: var(--color-text-body);
-  font-size: 1rem;
-}
-
-.learning-search input {
-  padding-inline-start: 2.25rem;
-}
-
-.learning-search input::placeholder {
-  color: var(--color-text-secondary);
-  opacity: 1;
-}
-
-.learning-filter {
-  display: grid;
-  min-inline-size: 0;
-  gap: 0.25rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.learning-filter select {
-  font-weight: 400;
 }
 
 .learning-filter-inline {
@@ -199,8 +154,7 @@
   margin-block-end: 0.75rem;
 }
 
-.learning-clear-filters,
-.learning-dialog-close {
+.learning-clear-filters {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -212,81 +166,8 @@
   font-size: 0.875rem;
 }
 
-.learning-clear-filters:hover,
-.learning-dialog-close:hover {
+.learning-clear-filters:hover {
   background: var(--color-background-secondary);
-}
-
-html:has(.learning-filter-dialog[open]),
-body:has(.learning-filter-dialog[open]) {
-  overflow: hidden;
-}
-
-.learning-filter-dialog {
-  --filter-dialog-max: min(40rem, calc(100dvh - 0.75rem));
-  position: fixed;
-  inset: auto 0 0;
-  box-sizing: border-box;
-  inline-size: min(100%, 32rem);
-  max-block-size: var(--filter-dialog-max);
-  margin: 0 auto;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 1rem 1rem 0 0;
-  background: var(--color-background);
-  color: var(--color-text-body);
-  overflow: hidden;
-}
-
-.learning-filter-dialog::backdrop {
-  background: rgb(15 23 42 / 0.46);
-}
-
-.learning-filter-dialog form {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  max-block-size: calc(var(--filter-dialog-max) - 2px);
-}
-
-.learning-filter-dialog header,
-.learning-filter-dialog footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.75rem 1rem;
-}
-
-.learning-filter-dialog header {
-  border-block-end: 1px solid var(--color-border);
-}
-
-.learning-filter-dialog footer {
-  border-block-start: 1px solid var(--color-border);
-  padding-block-end: max(0.75rem, env(safe-area-inset-bottom));
-}
-
-.learning-filter-dialog footer .button {
-  flex: 1 1 auto;
-  padding-inline: 0.75rem;
-}
-
-.learning-filter-dialog h3 {
-  margin: 0;
-  color: var(--color-primary);
-  font-size: 1.125rem;
-  font-weight: 600;
-}
-
-.learning-dialog-close {
-  min-inline-size: 2.75rem;
-}
-
-.learning-filter-body {
-  padding: 1rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .learning-resource-card {
@@ -313,15 +194,13 @@ body:has(.learning-filter-dialog[open]) {
   font-weight: 600;
 }
 
-.learning-page svg,
-.learning-filter-dialog svg {
+.learning-page svg {
   flex: none;
 }
 
 .learning-page :is(.resource-category, .continue-icon, .learning-inline-empty, .learning-no-results,
-  .learning-search, .learning-clear-filters, .learning-filter-trigger, .resource-actions,
-  .continue-learning-actions) svg,
-.learning-filter-dialog svg {
+  .filter-search, .learning-clear-filters, .learning-filter-trigger, .resource-actions,
+  .continue-learning-actions) svg {
   inline-size: 1rem;
   block-size: 1rem;
   stroke-width: 1.5;
@@ -404,8 +283,7 @@ body:has(.learning-filter-dialog[open]) {
   flex: 1 1 8rem;
 }
 
-.learning-page .button,
-.learning-filter-dialog .button {
+.learning-page .button {
   min-block-size: 2.75rem;
   max-inline-size: 100%;
   text-align: center;
@@ -504,7 +382,7 @@ body:has(.learning-filter-dialog[open]) {
 @container learning (min-width: 36rem) {
   .learning-resource-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .learning-toolbar-top { grid-template-columns: minmax(0, 1fr) auto minmax(9rem, 0.35fr); }
-  .learning-search { grid-column: auto; }
+  .learning-toolbar-top .filter-search { grid-column: auto; }
   .learning-page .learning-section { padding: 1.25rem; }
 }
 

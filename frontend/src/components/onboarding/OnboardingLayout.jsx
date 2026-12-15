@@ -1,9 +1,14 @@
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Check } from 'lucide-react'
+import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import logo from '../../assets/logo.png'
 import { BRANDING } from '../../config/branding.js'
 
-export default function OnboardingLayout({ children, step, steps, onBack, onSignOut, busy }) {
+export default function OnboardingLayout({ children, step, steps, headingRef, description, onBack, onSignOut, busy }) {
+  const stepCountId = useId()
+  const position = step + 1
+  const title = steps[step]
+
   return (
     <main className="onboarding-page">
       <div className="onboarding-shell">
@@ -19,27 +24,33 @@ export default function OnboardingLayout({ children, step, steps, onBack, onSign
             Back to dashboard
           </Link>}
         </header>
-        <div className="onboarding-progress">
-          <div className="onboarding-progress-top">
-            <span>
-              Step {Math.min(step + 1, steps.length)} of {steps.length}
-            </span>
-            <strong>{steps[Math.min(step, steps.length - 1)]}</strong>
-          </div>
-          <div className="stepper" aria-label="Onboarding progress">
-            {steps.map((label, index) => (
-              <div
-                className={`stepper-item ${index === step ? 'is-current' : ''} ${index < step ? 'is-complete' : ''}`}
-                key={label}
-                aria-current={index === step ? 'step' : undefined}
-              >
-                <span aria-hidden="true">{index < step ? '✓' : index + 1}</span>
-                <small>{label}</small>
-              </div>
-            ))}
-          </div>
-        </div>
-        <section className="onboarding-card">{children}</section>
+        <ol className="stepper" role="list" aria-label="Onboarding steps">
+          {steps.map((label, index) => (
+            <li
+              className={`stepper-item${index === step ? ' is-current' : ''}${index < step ? ' is-complete' : ''}`}
+              key={label}
+              aria-current={index === step ? 'step' : undefined}
+            >
+              <span className="stepper-marker" aria-hidden="true">
+                {index < step ? <Check size={16} strokeWidth={2} /> : index + 1}
+              </span>
+              <span className="stepper-label">{label}</span>
+              {index < step && <span className="sr-only">Completed</span>}
+            </li>
+          ))}
+        </ol>
+        <section className="onboarding-card">
+          <header className="onboarding-card-heading">
+            <div className="onboarding-title-row">
+              <p className="onboarding-step-count" id={stepCountId}>Step {position} of {steps.length}</p>
+              {headingRef ? <h1 ref={headingRef} tabIndex={-1} aria-describedby={stepCountId}>{title}</h1> : <strong>{title}</strong>}
+            </div>
+            <progress className="onboarding-mobile-progress" value={position} max={steps.length}
+              aria-label={`Onboarding progress for ${title}`} aria-valuetext={`Step ${position} of ${steps.length}`} />
+            {description && <p className="onboarding-step-description">{description}</p>}
+          </header>
+          {children}
+        </section>
         {!onSignOut && <footer className="onboarding-footer">
           <button
             type="button"

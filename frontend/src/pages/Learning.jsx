@@ -60,7 +60,7 @@ function LearningPlaceholder({ kind, label, showToolbar }) {
       {showToolbar && (
         <div className="learning-toolbar" aria-hidden="true">
           <div className="learning-toolbar-top">
-            <div className="learning-search"><Skeleton height="2.75rem" /></div>
+            <div className="filter-search"><Skeleton height="2.75rem" /></div>
             <div className="learning-filter-trigger"><Skeleton height="2.75rem" /></div>
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
               <Skeleton width="3.5rem" height="0.75rem" />

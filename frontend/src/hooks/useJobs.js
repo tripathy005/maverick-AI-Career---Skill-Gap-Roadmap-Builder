@@ -80,14 +80,14 @@ export function useJobs() {
       if (active.current) setState((current) => ({ ...current, loading: false, error: null, data }))
       return data
     } catch (error) {
-      if (active.current) setState((current) => ({ ...current, loading: false, error, data: null }))
+      if (active.current) setState((current) => ({ ...current, loading: false, error }))
       return null
     }
   }, [fetchJobs])
 
   const finish = useCallback(async (status) => {
     const data = await load()
-    if (active.current) setState((current) => ({ ...current, searching: false, message: outcomeMessage(status, data) }))
+    if (active.current) setState((current) => ({ ...current, searching: false, message: data ? outcomeMessage(status, data) : null }))
   }, [load])
 
   const poll = useCallback((requestId, polls = 0) => {

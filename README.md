@@ -19,6 +19,7 @@ Maverick Skills helps students, early-career developers and career changers deci
 ## Contents
 
 - [Features and scope](#features-and-scope)
+- [Application screenshots](#application-screenshots)
 - [Technology](#technology)
 - [Architecture and data flow](#architecture-and-data-flow)
 - [Assessment, roadmap and learning logic](#assessment-roadmap-and-learning-logic)
@@ -50,6 +51,10 @@ Maverick Skills helps students, early-career developers and career changers deci
 | Future scope | Planned | Weekly assessment eligibility, server-persisted job bookmarks, and standalone mini-project recommendations and tracking. The current app supports profile project history and daily assessment limits. |
 
 The app is an educational planning tool. Its scores reflect the available assessment evidence. Catalog freshness, source availability, and AI output quality affect recommendations. Employers make hiring decisions, and external sites govern applications and learning content.
+
+## Application screenshots
+
+Browse the desktop and mobile walkthrough of the public pages, onboarding, and student workspace. [Screenshot gallery](docs/screenshots/README.md)
 
 ## Technology
 
