@@ -26,11 +26,12 @@ export function parseRetryAfter(value, now = Date.now()) {
 }
 
 export function getRegistrationErrorMessage(error) {
+  if (error?.errorCode === 'OTP_DELIVERY_FAILED') return error.message
   if (error?.code === 'ECONNABORTED' || error?.code === 'ETIMEDOUT') {
-    return 'The registration request timed out. It may have completed. Try signing in before submitting again.'
+    return 'The request timed out. Wait a minute before requesting another code.'
   }
   if (!error?.status || error.status >= 500) {
-    return 'We could not confirm registration. Try signing in before submitting again.'
+    return 'We could not confirm your verification request. Please try again.'
   }
   return getAuthErrorMessage(error)
 }

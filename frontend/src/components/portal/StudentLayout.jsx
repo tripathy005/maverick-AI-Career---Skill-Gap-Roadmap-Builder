@@ -19,6 +19,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom'
 import logo from '../../assets/logo.png'
 import { BRANDING } from '../../config/branding.js'
 import { useAuth } from '../../hooks/useAuth.js'
+import InstallAppButton from '../common/InstallAppButton.jsx'
 
 const navigation = [
   {
@@ -238,6 +239,7 @@ export default function StudentLayout({
           </nav>
         </div>
         <div className="portal-sidebar-bottom">
+          <InstallAppButton className="portal-nav-item" portal />
           <button
             type="button"
             className="portal-nav-item portal-logout"

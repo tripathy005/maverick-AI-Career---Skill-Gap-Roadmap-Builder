@@ -681,6 +681,14 @@ Configuration names come from the [backend example](backend/.env.example), [fron
 
 For deployment checks and operational troubleshooting, see the [Render runbook](backend/DEPLOYMENT.md) and [authentication guide](backend/AUTHENTICATION.md).
 
+### Install Maverick Skills
+
+Use **Install App** in the site footer or the student sidebar. Confirm the browser prompt when offered. On iPhone or iPad, open the site in Safari and use **Share → Add to Home Screen**. If Safari offers **Open as Web App**, enable it. On macOS Safari, use **File → Add to Dock**. The installed app opens at `/`, where the existing session and onboarding checks decide the destination.
+
+To check installability locally, build with `VITE_API_BASE_URL=/api/v1`, run `npm run preview` in `frontend/`, and open the localhost URL in Chromium. Check **Application → Manifest** and **Service workers** in DevTools. Vite development mode leaves the service worker off. Local auth testing on a production preview needs a same-origin API proxy.
+
+The service worker provides a generic offline page for failed page navigations. It uses the network for current pages, leaves API and ATS requests to the browser, and stores no responses in Cache Storage. Worker updates wait until the existing controlled windows close. Vercel serves the manifest, worker and icons as static files before applying its SPA fallback.
+
 ## Security Architecture & Verified Protections
 
 ### Security Overview

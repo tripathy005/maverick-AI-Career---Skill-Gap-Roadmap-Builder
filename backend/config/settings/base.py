@@ -43,6 +43,18 @@ def env_list(name, default=""):
     return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
 
 
+def registration_limit(name, default, minimum, maximum):
+    variable = f"REGISTRATION_OTP_{name}"
+    message = f"{variable} must be an integer from {minimum} to {maximum}."
+    try:
+        value = int(os.environ.get(variable, str(default)))
+    except ValueError:
+        raise ImproperlyConfigured(message) from None
+    if not minimum <= value <= maximum:
+        raise ImproperlyConfigured(message)
+    return value
+
+
 def allowed_hosts(default=""):
     hosts = env_list("DJANGO_ALLOWED_HOSTS", default)
     if any("*" in host or host.startswith(".") for host in hosts):
@@ -93,6 +105,18 @@ except ValueError:
     raise ImproperlyConfigured("PASSWORD_RESET_TIMEOUT must be an integer from 1 to 900.") from None
 if not 1 <= PASSWORD_RESET_TIMEOUT <= 900:
     raise ImproperlyConfigured("PASSWORD_RESET_TIMEOUT must be an integer from 1 to 900.")
+
+REGISTRATION_OTP = {
+    "ttl": registration_limit("TTL_SECONDS", 300, 60, 900),
+    "cooldown": registration_limit("RESEND_COOLDOWN_SECONDS", 60, 15, 300),
+    "attempts": registration_limit("MAX_ATTEMPTS", 5, 1, 10),
+    "resends": registration_limit("MAX_RESENDS", 3, 1, 5),
+    "email_checks": registration_limit("EMAIL_VERIFY_LIMIT", 15, 1, 30),
+    "ip_sends": registration_limit("IP_SEND_LIMIT", 30, 1, 300),
+    "global_sends": registration_limit("GLOBAL_SEND_LIMIT", 120, 1, 1200),
+    "ip_checks": registration_limit("IP_VERIFY_LIMIT", 75, 1, 600),
+    "global_checks": registration_limit("GLOBAL_VERIFY_LIMIT", 300, 1, 3000),
+}
 
 INSTALLED_APPS = [
     'django.contrib.admin',

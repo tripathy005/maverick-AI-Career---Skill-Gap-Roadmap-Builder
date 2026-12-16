@@ -15,6 +15,7 @@ AUTH_THROTTLE_CATEGORIES = {
     "auth_forgot_password_email": "forgot_email",
     "auth_reset_password": "reset_ip",
     "auth_register": "register",
+    "auth_registration_otp": "registration_otp",
     "auth_login": "login",
     "auth_refresh": "refresh",
 }

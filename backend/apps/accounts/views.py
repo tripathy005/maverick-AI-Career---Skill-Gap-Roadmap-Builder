@@ -13,22 +13,32 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 
 from api.exceptions import AuthThrottled
 from common.recovery_diagnostics import recovery_trace
 
 from .password_recovery import RecoveryEmailThrottle, RecoveryIPThrottle, reset_password, send_password_reset
+from .registration import RegistrationError, send_code, verify_code
 from .serializers import (
     AccountTokenRefreshSerializer,
     ForgotPasswordSerializer,
     LoginSerializer,
+    RegistrationChallengeSerializer,
+    RegistrationErrorSerializer,
+    RegistrationPendingSerializer,
     RegistrationSerializer,
+    RegistrationVerifiedSerializer,
+    RegistrationVerifySerializer,
     ResetPasswordSerializer,
     SafeUserSerializer,
 )
 
 COOKIE_PATH = "/api/v1/auth/"
+REGISTRATION_CSRF_HEADER = OpenApiParameter(
+    "X-CSRFToken", str, OpenApiParameter.HEADER, required=True,
+    description="Token returned by GET /api/v1/auth/csrf/ with its CSRF cookie.",
+)
 
 
 def set_refresh_cookie(response, token, *, max_age=None):
@@ -50,6 +60,18 @@ def clear_refresh_cookie(response):
     set_refresh_cookie(response, "", max_age=0)
 
 
+def sign_in_response(user, message):
+    refresh = RefreshToken.for_user(user)
+    response = Response({
+        "success": True,
+        "message": message,
+        "access": str(refresh.access_token),
+        "user": SafeUserSerializer(user).data,
+    })
+    set_refresh_cookie(response, refresh)
+    return response
+
+
 @method_decorator(never_cache, name="dispatch")
 @extend_schema(tags=["Authentication and Authorization"])
 class AuthAPIView(APIView):
@@ -61,21 +83,60 @@ class AuthAPIView(APIView):
         raise AuthThrottled(getattr(self, "throttle_scope", None), wait)
 
 
-class RegisterView(AuthAPIView):
+@method_decorator(csrf_protect, name="dispatch")
+class RegistrationAPIView(AuthAPIView):
+    def handle_exception(self, exc):
+        if isinstance(exc, RegistrationError):
+            headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+            return Response(
+                {"success": False, "message": str(exc), "error_code": exc.code},
+                status=exc.status, headers=headers,
+            )
+        return super().handle_exception(exc)
+
+
+class RegisterView(RegistrationAPIView):
     throttle_scope = "auth_register"
 
+    @extend_schema(
+        request=RegistrationSerializer,
+        parameters=[REGISTRATION_CSRF_HEADER],
+        responses={202: RegistrationPendingSerializer, **dict.fromkeys((400, 403, 429, 503), RegistrationErrorSerializer)},
+        description="Start student registration and request email verification. Requires a CSRF cookie and header.",
+    )
     def post(self, request):
         serializer = RegistrationSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response(
-                {"success": False, "message": "Validation failed.", "errors": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        user = serializer.save()
+        serializer.is_valid(raise_exception=True)
+        return Response(send_code(request, data=serializer.validated_data), status=status.HTTP_202_ACCEPTED)
+
+
+class ResendRegistrationView(RegistrationAPIView):
+    @extend_schema(
+        request=RegistrationChallengeSerializer,
+        parameters=[REGISTRATION_CSRF_HEADER],
+        responses={202: RegistrationPendingSerializer, **dict.fromkeys((400, 403, 409, 429, 503), RegistrationErrorSerializer)},
+        description="Replace the current registration code. Requires a CSRF cookie and header.",
+    )
+    def post(self, request):
+        serializer = RegistrationChallengeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         return Response(
-            {"success": True, "message": "Registration successful.", "user": SafeUserSerializer(user).data},
-            status=status.HTTP_201_CREATED,
+            send_code(request, challenge_id=serializer.validated_data["challenge_id"]), status=status.HTTP_202_ACCEPTED,
         )
+
+
+class VerifyRegistrationView(RegistrationAPIView):
+    @extend_schema(
+        request=RegistrationVerifySerializer,
+        parameters=[REGISTRATION_CSRF_HEADER],
+        responses={200: RegistrationVerifiedSerializer, **dict.fromkeys((400, 403, 409, 429), RegistrationErrorSerializer)},
+        description="Verify the email, create the account once and issue the normal session. Requires CSRF.",
+    )
+    def post(self, request):
+        serializer = RegistrationVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = verify_code(request, serializer.validated_data)
+        return sign_in_response(user, "Email verified. Registration successful.")
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -93,18 +154,7 @@ class LoginView(AuthAPIView):
             }
             return Response(payload, status=status.HTTP_401_UNAUTHORIZED if generic else status.HTTP_400_BAD_REQUEST)
         user = serializer.validated_data["user"]
-        refresh = RefreshToken.for_user(user)
-        response = Response(
-            {
-                "success": True,
-                "message": "Login successful.",
-                "access": str(refresh.access_token),
-                "user": SafeUserSerializer(user).data,
-            },
-            status=status.HTTP_200_OK,
-        )
-        set_refresh_cookie(response, refresh)
-        return response
+        return sign_in_response(user, "Login successful.")
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")

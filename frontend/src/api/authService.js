@@ -20,23 +20,45 @@ import {
   queueAuthRequest,
 } from '../utils/session.js'
 
-export async function register(payload) {
+const verificationEmailTimeout = 65_000
+
+async function requestRegistrationCode(path, payload) {
   try {
-    const response = await api.post('/auth/register/', payload)
+    const token = await getCsrfToken()
+    const response = await api.post(path, payload, {
+      headers: { 'X-CSRFToken': token },
+      timeout: verificationEmailTimeout,
+    })
+    if (response.status !== 202 || typeof response.data?.challenge_id !== 'string' ||
+        !Number.isSafeInteger(response.data?.resend_after) || response.data.resend_after < 0) {
+      throw new Error('The verification request could not be confirmed.')
+    }
     return response.data
   } catch (error) {
     throw toApiError(error)
   }
 }
 
-export function login(payload) {
-  return changeSession(() => submitLogin(payload))
+export function register(payload) {
+  return requestRegistrationCode('/auth/register/', payload)
 }
 
-async function submitLogin(payload) {
+export function resendRegistrationCode(challengeId) {
+  return requestRegistrationCode('/auth/register/resend/', { challenge_id: challengeId })
+}
+
+export function login(payload) {
+  return changeSession(() => submitSignIn('/auth/login/', payload))
+}
+
+export function verifyRegistration(payload) {
+  return changeSession(() => submitSignIn('/auth/register/verify/', payload))
+}
+
+async function submitSignIn(path, payload) {
   try {
     const token = await getCsrfToken()
-    const response = await api.post('/auth/login/', payload, {
+    const response = await api.post(path, payload, {
       headers: { 'X-CSRFToken': token },
     })
     if (!response.data?.access || !response.data?.user)

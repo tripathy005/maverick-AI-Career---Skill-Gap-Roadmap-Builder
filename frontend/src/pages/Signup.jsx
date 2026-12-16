@@ -7,15 +7,16 @@ import FormInput from '../components/auth/FormInput.jsx'
 import LoadingButton from '../components/auth/LoadingButton.jsx'
 import PasswordInput from '../components/auth/PasswordInput.jsx'
 import PasswordRequirements from '../components/auth/PasswordRequirements.jsx'
+import RegistrationVerification from '../components/auth/RegistrationVerification.jsx'
 import { validateEmail, validatePassword } from '../utils/authValidation.js'
-import { registerAndSignIn } from '../utils/registerAndSignIn.js'
 import { getRegistrationErrorMessage, getFieldError } from '../utils/apiErrors.js'
 import { useAuth } from '../hooks/useAuth.js'
 
 export default function Signup() {
-  const { register, login } = useAuth()
+  const { register, verifyRegistration } = useAuth()
   const navigate = useNavigate()
   const submitting = useRef(false)
+  const focusEmail = useRef(false)
   const [values, setValues] = useState({
     name: '',
     email: '',
@@ -25,6 +26,7 @@ export default function Signup() {
   const [errors, setErrors] = useState({})
   const [status, setStatus] = useState('')
   const [loading, setLoading] = useState(false)
+  const [challenge, setChallenge] = useState(null)
   function update(field, value) {
     setValues((current) => ({ ...current, [field]: value }))
     setErrors((current) => ({ ...current, [field]: '' }))
@@ -48,31 +50,13 @@ export default function Signup() {
     setLoading(true)
     setStatus('')
     try {
-      const email = values.email.trim()
-      const password = values.password
-      const signedIn = await registerAndSignIn(
-        register,
-        login,
-        {
-          full_name: values.name.trim(),
-          email,
-          password,
-          confirm_password: values.confirm,
-        },
-        () => setValues({ name: '', email: '', password: '', confirm: '' }),
-      )
-      if (signedIn) {
-        toast.success('Account created.', { id: 'registration' })
-        navigate('/dashboard', { replace: true })
-      } else {
-        toast.warning('Account created. Sign in to continue.', { id: 'registration' })
-        navigate('/login', {
-          replace: true,
-          state: {
-            message: 'Your account was created, but automatic sign-in failed. Please sign in to continue.',
-          },
-        })
-      }
+      const pending = await register({
+        full_name: values.name.trim(),
+        email: values.email.trim(),
+        password: values.password,
+        confirm_password: values.confirm,
+      })
+      setChallenge(pending)
     } catch (error) {
       setErrors({
         name: getFieldError(error, 'full_name'),
@@ -82,13 +66,30 @@ export default function Signup() {
       })
       setStatus(getRegistrationErrorMessage(error))
       if (!error.status || error.status >= 500) {
-        toast.error('Registration could not be confirmed.', { id: 'registration' })
+        toast.error('Could not send a verification code.', { id: 'registration' })
       }
     } finally {
       submitting.current = false
       setValues((current) => ({ ...current, password: '', confirm: '' }))
       setLoading(false)
     }
+  }
+  if (challenge) {
+    return (
+      <RegistrationVerification
+        challenge={challenge}
+        email={values.email.trim()}
+        verify={verifyRegistration}
+        onVerified={() => {
+          toast.success('Email verified. Your account is ready.', { id: 'registration' })
+          navigate('/onboarding', { replace: true })
+        }}
+        onBack={() => {
+          focusEmail.current = true
+          setChallenge(null)
+        }}
+      />
+    )
   }
   return (
     <AuthLayout
@@ -104,16 +105,24 @@ export default function Signup() {
           autoComplete="name"
           placeholder="Your full name"
           value={values.name}
+          disabled={loading}
           onChange={(event) => update('name', event.target.value)}
           error={errors.name}
         />
         <FormInput
           id="signup-email"
+          ref={(element) => {
+            if (element && focusEmail.current) {
+              focusEmail.current = false
+              element.focus()
+            }
+          }}
           label="Email address"
           type="email"
           autoComplete="email"
           placeholder="you@example.com"
           value={values.email}
+          disabled={loading}
           onChange={(event) => update('email', event.target.value)}
           error={errors.email}
         />
@@ -123,6 +132,7 @@ export default function Signup() {
           autoComplete="new-password"
           placeholder="Create a password"
           value={values.password}
+          disabled={loading}
           onChange={(event) => update('password', event.target.value)}
           error={errors.password}
         />
@@ -133,11 +143,12 @@ export default function Signup() {
           autoComplete="new-password"
           placeholder="Repeat your password"
           value={values.confirm}
+          disabled={loading}
           onChange={(event) => update('confirm', event.target.value)}
           error={errors.confirm}
         />
         <LoadingButton type="submit" loading={loading}>
-          Create Account
+          Send verification code
         </LoadingButton>
         <p className="auth-switch">
           Already have an account? <Link to="/login">Sign In</Link>
