@@ -2,8 +2,7 @@ import unicodedata
 
 from django.contrib.auth import authenticate, get_user_model, password_validation
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db import transaction
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
@@ -18,7 +17,7 @@ class SafeUserSerializer(serializers.ModelSerializer):
         model = User
         fields = ("id", "full_name", "email", "is_active")
 
-    def get_full_name(self, user):
+    def get_full_name(self, user) -> str:
         return user.first_name or user.get_full_name()
 
 
@@ -46,12 +45,13 @@ class RegistrationSerializer(serializers.Serializer):
         return value
 
     def validate_email(self, value):
-        return value.strip().casefold()
+        email = value.strip().casefold()
+        if len(email) > 254:
+            raise serializers.ValidationError("Enter a valid email address.")
+        return email
 
     def validate(self, attrs):
         email = attrs["email"]
-        if User.objects.filter(Q(username=email) | Q(email__iexact=email)).exists():
-            raise serializers.ValidationError({"email": ["A user with this email already exists."]})
         if attrs["password"] != attrs["confirm_password"]:
             raise serializers.ValidationError({"confirm_password": ["Passwords do not match."]})
         candidate = User(username=email, email=email, first_name=attrs["full_name"])
@@ -61,20 +61,33 @@ class RegistrationSerializer(serializers.Serializer):
             raise serializers.ValidationError({"password": list(exc.messages)}) from None
         return attrs
 
-    def create(self, validated_data):
-        email = validated_data["email"]
-        try:
-            with transaction.atomic():
-                return User.objects.create_user(
-                    username=email,
-                    email=email,
-                    first_name=validated_data["full_name"],
-                    password=validated_data["password"],
-                )
-        except IntegrityError:
-            raise serializers.ValidationError(
-                {"email": ["A user with this email already exists."]}
-            ) from None
+
+class RegistrationChallengeSerializer(serializers.Serializer):
+    challenge_id = serializers.UUIDField()
+
+
+class RegistrationVerifySerializer(RegistrationChallengeSerializer):
+    code = serializers.RegexField(r"\A[0-9]{6}\Z", min_length=6, max_length=6, trim_whitespace=False, write_only=True)
+
+
+class RegistrationPendingSerializer(RegistrationChallengeSerializer):
+    success = serializers.BooleanField()
+    message = serializers.CharField()
+    resend_after = serializers.IntegerField()
+
+
+class RegistrationVerifiedSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    message = serializers.CharField()
+    access = serializers.CharField()
+    user = SafeUserSerializer()
+
+
+class RegistrationErrorSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    message = serializers.CharField()
+    error_code = serializers.CharField(required=False)
+    errors = serializers.DictField(required=False)
 
 
 class LoginSerializer(serializers.Serializer):

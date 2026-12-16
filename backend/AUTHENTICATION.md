@@ -1,6 +1,6 @@
 # Backend authentication
 
-The API uses Django's built-in `User` model and SimpleJWT. Registration stores the normalized, case-folded email in both `User.email` and `User.username`; Django's unique username index is the database-level uniqueness guard, including concurrent signup attempts. Existing rows with a different username are also checked against `email__iexact` before signup and supported during login. The built-in model does not enforce uniqueness across `email` itself; adding that constraint safely would require checking production data and an explicit migration plan, so no model migration is introduced here. No custom user model is introduced. New accounts receive no privileged roles.
+The API uses Django's built-in `User` model and SimpleJWT. Registration creates a user after email verification. The normalized email is used as the username within Django's 150-character limit. Longer emails use a deterministic username derived from the address. Django's unique username index guards concurrent account creation. Registration also checks legacy users by email before creating an account. The accounts migration adds two registration-specific tables and leaves existing users and their credentials intact.
 
 ## Token and browser lifecycle
 
@@ -25,7 +25,9 @@ All paths are under `/api/v1/auth/`.
 | Method and path | JSON body | Required credentials and headers | Success and cookies | Common errors |
 | --- | --- | --- | --- | --- |
 | `GET csrf/` | — | Public | 200 `{csrfToken}`, sets `csrftoken` | 405 for unsupported methods |
-| `POST register/` | `full_name`, `email`, `password`, `confirm_password` | Public, `Content-Type: application/json` | 201 `{success, message, user}` | 400 invalid or duplicate account, 429 rate limit |
+| `POST register/` | `full_name`, `email`, `password`, `confirm_password` | JSON, CSRF header and cookie | 202 `{success, message, challenge_id, resend_after}` | 400 validation, 403 CSRF, 429 rate limit, 503 mail submission failure |
+| `POST register/resend/` | `challenge_id` | JSON, CSRF header and cookie | 202 same shape as register, with a replacement OTP sent by email | 400 validation, 403 CSRF, 409 unavailable challenge, 429 cooldown or rate limit, 503 mail submission failure |
+| `POST register/verify/` | `challenge_id`, six-digit `code` string | JSON, CSRF header and cookie | 200 `{success, message, access, user}`, sets `maverick_refresh` | 400 invalid, expired or exhausted OTP, 403 CSRF, 409 unavailable challenge or registration, 429 rate limit |
 | `POST login/` | `email`, `password` | `Content-Type: application/json`, `X-CSRFToken`, `csrftoken` cookie | 200 `{success, message, access, user}`, sets `maverick_refresh` | 400 invalid fields, 401 invalid credentials, 403 CSRF, 429 rate limit |
 | `POST token/refresh/` | — | `X-CSRFToken`, `csrftoken` and `maverick_refresh` cookies | 200 `{success, message, access}`, rotates `maverick_refresh` | 401 missing or invalid refresh cookie, 403 CSRF, 429 rate limit. Invalid refresh cookies are cleared. |
 | `POST logout/` | — | `Authorization: Bearer <access>`, `X-CSRFToken`, `csrftoken` cookie. Send `maverick_refresh` if present. | 200 `{success, message}`, clears `maverick_refresh` and blacklists a valid refresh token belonging to the authenticated user | 401 missing or invalid access token, 403 CSRF, 429 rate limit |
@@ -94,6 +96,20 @@ Use an HTTPS API base URL. HTTPS encrypts the request and response in transit be
 4. Enable `withCredentials: true` and send `X-CSRFToken` on refresh and logout. Coordinate refreshes so only one request rotates the cookie at a time. If Vercel and Render domains are treated as third-party by the browser, use same-site HTTPS custom domains such as `app.example.com` and `api.example.com`, or verify an approved deployment arrangement that supplies equivalent cookie behavior.
 
 In Postman, use the same HTTPS API hostname for every request and leave certificate verification enabled. Keep the cookie jar enabled and inspect cookies and response headers locally. Copy the JSON `csrfToken` into the `X-CSRFToken` header for the applicable POST requests.
+
+## Registration email verification
+
+Registration uses the same Django transactional email helper and Gmail REST backend as password recovery. A `202` indicates that the configured mail backend accepted the message. Inbox arrival depends on the recipient's mail service. A backend failure returns a sanitized `503`. The pending response is the same for existing and new addresses. Existing accounts stay usable and registration cannot overwrite their credentials.
+
+PostgreSQL stores a short-lived challenge with the normalized address, a Django password hash and an HMAC of the code bound to the registration challenge and address. The code is six digits, expires after five minutes by default and can be used once. Resending invalidates the current code. Verification consumes the pending row and creates the account in one transaction. The frontend holds the challenge ID and input in memory, signs in through the existing JWT session flow and opens mandatory onboarding.
+
+The default cooldown is 60 seconds, with five incorrect submissions allowed per issued code. In a rolling 15 minutes, an address can receive one initial send plus three replacements and make up to 15 verification submissions. Recreating a challenge shares the same email limits. The corresponding peer and global limits are 30 and 120 sends, and 75 and 300 verification submissions. Failed mail submissions count toward send limits. The `REGISTRATION_OTP_*` overrides are in [`.env.example`](.env.example). Peer limits use Django's immediate network peer, so a shared proxy can share a quota. Keep the Django signing secret stable across instances to preserve challenge verification and rate-limit keys.
+
+Abandoned challenges become unusable 15 minutes after the latest issuance. Registration traffic removes expired challenges and counters in bounded batches. A successful verification removes the challenge immediately. Rate-limited responses include `Retry-After`.
+
+For a release, apply the additive `accounts.0001_initial` migration on the approved target database before serving the new backend. Release the backend and frontend together because signup now expects a challenge response. Use a fresh, controlled address for an approved email smoke test. Check signup, incorrect and expired codes, resend, automatic sign-in, onboarding, and existing-user sign-in and recovery.
+
+The Django tests use an in-memory email backend and disposable PostgreSQL. For the browser regression, build the frontend with `VITE_API_BASE_URL=/api/v1`, set `CHROME_PATH` to a local Chromium executable, and run `node --test registration.browser.mjs` from `frontend/`. The test serves the production files locally and uses synthetic API responses. Set `OTP_FRONTEND_BUILD` if the build is outside `frontend/dist/`.
 
 ## Password recovery
 

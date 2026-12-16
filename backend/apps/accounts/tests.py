@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -100,7 +101,7 @@ class AuthenticationTests(TestCase):
             "confirm_password": "VeryStrongPassphrase!2026",
         }
         payload.update(overrides)
-        return self.client.post(self.register_url, payload, format="json")
+        return self.client.post(self.register_url, payload, format="json", headers=self.csrf_headers())
 
     def create_user(self, email="rahul@example.com", password="VeryStrongPassphrase!2026", **kwargs):
         username = kwargs.pop("username", email.casefold())
@@ -111,7 +112,10 @@ class AuthenticationTests(TestCase):
     @override_settings(CSRF_TRUSTED_ORIGINS=["https://app.example.com"])
     def test_cookie_endpoints_reject_invalid_csrf_and_untrusted_origins(self):
         headers = self.csrf_headers()
-        for url in (self.login_url, self.refresh_url, self.logout_url):
+        for url in (
+            self.login_url, self.refresh_url, self.logout_url, self.register_url,
+            reverse("auth-register-verify"), reverse("auth-register-resend"),
+        ):
             for csrf_headers in (
                 {},
                 {"X-CSRFToken": "invalid"},
@@ -167,17 +171,14 @@ class AuthenticationTests(TestCase):
         self.assertEqual(int(issued["max-age"]), 7 * 24 * 60 * 60)
         self.assertEqual(int(cleared["max-age"]), 0)
 
-    def test_registration_hashes_password_and_returns_safe_user(self):
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_registration_returns_challenge_without_account_or_tokens(self):
         response = self.register()
 
-        self.assertEqual(response.status_code, 201)
-        user = User.objects.get(username="rahul@example.com")
-        self.assertNotEqual(user.password, "VeryStrongPassphrase!2026")
-        self.assertTrue(user.check_password("VeryStrongPassphrase!2026"))
-        self.assertFalse(user.check_password("wrong-password"))
-        self.assertNotIn("password", str(response.data))
-        self.assertNotIn("confirm_password", str(response.data))
-        self.assertNotIn("is_staff", response.data["user"])
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(set(response.json()), {"success", "message", "challenge_id", "resend_after"})
+        self.assertFalse(User.objects.filter(username="rahul@example.com").exists())
+        self.assertNotIn(settings.AUTH_REFRESH_COOKIE_NAME, response.cookies)
 
     def test_registration_requires_all_fields(self):
         for field in ("full_name", "email", "password", "confirm_password"):
@@ -190,15 +191,8 @@ class AuthenticationTests(TestCase):
                 }
                 payload.pop(field)
                 cache.clear()
-                response = self.client.post(self.register_url, payload, format="json")
+                response = self.client.post(self.register_url, payload, format="json", headers=self.csrf_headers())
                 self.assertEqual(response.status_code, 400)
-
-    def test_registration_normalizes_email_and_enforces_case_insensitive_uniqueness(self):
-        response = self.register(email=" Rahul@Example.COM ")
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["user"]["email"], "rahul@example.com")
-        duplicate = self.register(email="RAHUL@example.com")
-        self.assertEqual(duplicate.status_code, 400)
 
     def test_registration_rejects_bad_fields_and_privileged_fields(self):
         cases = [

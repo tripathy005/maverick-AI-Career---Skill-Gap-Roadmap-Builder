@@ -1,6 +1,7 @@
 import { ArrowUpRight } from 'lucide-react'
 import logo from '../../assets/logo.png'
 import { BRANDING } from '../../config/branding.js'
+import InstallAppButton from './InstallAppButton.jsx'
 
 export default function Footer() {
   return (
@@ -23,6 +24,7 @@ export default function Footer() {
           <a href="/login">
             Login <ArrowUpRight aria-hidden="true" />
           </a>
+          <InstallAppButton className="button button--secondary button--small" />
         </div>
       </div>
       <div className="page-container footer-bottom">

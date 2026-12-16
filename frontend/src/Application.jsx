@@ -14,13 +14,15 @@ export default function Application() {
   return (
     <ErrorBoundary>
       <OfflineBanner online={online} />
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+      <div hidden={!online}>
+        <QueryClientProvider client={queryClient}>
+          <BrowserRouter>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </BrowserRouter>
+        </QueryClientProvider>
+      </div>
       <Toaster className="app-toaster" position="top-right" closeButton duration={4000}
         visibleToasts={3} offset={{ top: 20, right: 20 }} mobileOffset={{ top: 12, left: 12, right: 12 }}
         containerAriaLabel="Notifications" />

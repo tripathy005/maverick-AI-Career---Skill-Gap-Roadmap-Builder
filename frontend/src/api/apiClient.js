@@ -65,6 +65,8 @@ function isAuthPath(url = '') {
     '/auth/csrf/',
     '/auth/login/',
     '/auth/register/',
+    '/auth/register/verify/',
+    '/auth/register/resend/',
     '/auth/token/refresh/',
     '/auth/me/',
     '/auth/logout/',
@@ -86,7 +88,7 @@ export function toApiError(error) {
   apiError.name = 'ApiError'
   apiError.status = response?.status
   apiError.kind = getAuthErrorKind(response?.status, response?.headers?.['x-auth-error'])
-  if (response?.status === 429) {
+  if ([429, 503].includes(response?.status)) {
     apiError.retryAfter = parseRetryAfter(response.headers?.['retry-after'])
   }
   const requestId = response?.headers?.['x-request-id']

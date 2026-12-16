@@ -5,6 +5,7 @@ import {
   logout as logoutRequest,
   register as registerRequest,
   restoreAuthSession,
+  verifyRegistration as verifyRegistrationRequest,
 } from '../api/authService.js'
 import { queryClient } from '../services/queryClient.js'
 import {
@@ -88,13 +89,13 @@ export function AuthProvider({ children }) {
     }
   }, [restoreSession])
 
-  const login = useCallback(async (payload) => {
+  const signIn = useCallback(async (submit, payload) => {
     const revision = ++operation.current
     setStatus('authenticating')
     setError(null)
     queryClient.clear()
     try {
-      const response = await loginRequest(payload)
+      const response = await submit(payload)
       if (revision !== operation.current) throw new Error('The sign-in was superseded.')
       verifiedAccount.current = response.user.id
       setUser(response.user)
@@ -110,6 +111,9 @@ export function AuthProvider({ children }) {
       throw loginError
     }
   }, [])
+
+  const login = useCallback((payload) => signIn(loginRequest, payload), [signIn])
+  const verifyRegistration = useCallback((payload) => signIn(verifyRegistrationRequest, payload), [signIn])
 
   const register = useCallback(async (payload) => {
     setError(null)
@@ -140,8 +144,8 @@ export function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ status, user, error, login, register, logout, restoreSession }),
-    [status, user, error, login, register, logout, restoreSession],
+    () => ({ status, user, error, login, register, verifyRegistration, logout, restoreSession }),
+    [status, user, error, login, register, verifyRegistration, logout, restoreSession],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
