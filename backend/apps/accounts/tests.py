@@ -290,6 +290,23 @@ class AuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, 401, response.data)
 
+    def test_existing_password_still_authenticates_without_rewriting_its_hash(self):
+        password = "legacy4credential"
+        user = self.create_user(password=password)
+        original_hash = user.password
+        response = self.client.post(
+            self.login_url, {"email": user.email, "password": password},
+            format="json", headers=self.csrf_headers(),
+        )
+        self.assertEqual(response.status_code, 200)
+        restored = self.client.post(self.refresh_url, {}, format="json", headers=self.csrf_headers())
+        self.assertEqual(restored.status_code, 200)
+        headers = {**self.csrf_headers(), "Authorization": f"Bearer {restored.data['access']}"}
+        self.assertEqual(self.client.get(self.me_url, headers=headers).status_code, 200)
+        self.assertEqual(self.client.post(self.logout_url, {}, format="json", headers=headers).status_code, 200)
+        user.refresh_from_db()
+        self.assertEqual(user.password, original_hash)
+
     def test_current_user_requires_access_token_and_returns_only_safe_fields(self):
         user = self.create_user()
         self.assertEqual(self.client.get(self.me_url).status_code, 401)

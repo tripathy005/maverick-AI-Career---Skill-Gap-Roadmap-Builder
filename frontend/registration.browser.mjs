@@ -56,9 +56,10 @@ async function chromium(t) {
   })
 }
 
-test('registration OTP UI signs in and opens onboarding', { timeout: 30_000 }, async (t) => {
+test('an eight-character password works in reset and registration with OTP', { timeout: 30_000 }, async (t) => {
   const build = resolve(env.OTP_FRONTEND_BUILD || 'dist')
-  const calls = { start: 0, verify: 0, resend: 0 }
+  const calls = { start: 0, verify: 0, resend: 0, reset: 0 }
+  const password = 'Q7!kZ8m#'
   const challenge = { success: true, challenge_id: '7d00264a-b330-46d9-823b-74ae2dbe6117', resend_after: 3 }
   const user = { id: 1, full_name: 'Test Learner', email: 'learner@example.test' }
   const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
@@ -68,8 +69,9 @@ test('registration OTP UI signs in and opens onboarding', { timeout: 30_000 }, a
     const error = (status, error_code, message) => json(status, { success: false, error_code, message })
     try {
       if (!path.startsWith('/api/v1/')) {
-        if (path !== '/signup' && !/^\/assets\/[\w.-]+$/.test(path)) return response.writeHead(404).end()
-        const file = path === '/signup' ? 'index.html' : path.slice(1)
+        const appPage = ['/signup', '/reset-password'].includes(path)
+        if (!appPage && !/^\/assets\/[\w.-]+$/.test(path)) return response.writeHead(404).end()
+        const file = appPage ? 'index.html' : path.slice(1)
         const content = await readFile(join(build, file))
         return response.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream' }).end(content)
       }
@@ -82,8 +84,14 @@ test('registration OTP UI signs in and opens onboarding', { timeout: 30_000 }, a
         case '/api/v1/auth/token/refresh/': return json(401, { success: false })
         case '/api/v1/auth/register/':
           assert.equal(body.email, user.email)
+          assert.equal(body.password, password)
           if (++calls.start === 1) return error(503, 'OTP_DELIVERY_FAILED', 'Could not deliver the verification code.')
           return json(202, challenge)
+        case '/api/v1/auth/reset-password/':
+          assert.equal(body.password, password)
+          assert.equal(body.confirm_password, password)
+          calls.reset += 1
+          return json(200, { success: true, message: 'Password reset successful.' })
         case '/api/v1/auth/register/verify/':
           assert.equal(body.challenge_id, challenge.challenge_id)
           await delay(400)
@@ -134,12 +142,31 @@ test('registration OTP UI signs in and opens onboarding', { timeout: 30_000 }, a
     '); document.getElementById("registration-code").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));})()',
   )
   async function fillPasswords() {
-    await input('signup-password', 'SyntheticStrongPass!2026')
-    await input('signup-confirm', 'SyntheticStrongPass!2026')
+    await input('signup-password', password)
+    await input('signup-confirm', password)
   }
 
   await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
-  await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/signup' })
+  const appUrl = 'http://127.0.0.1:' + server.address().port
+  await send('Page.navigate', { url: appUrl + '/reset-password?uid=MQ&token=synthetic-token' })
+  await waitText('At least 8 characters')
+  await input('reset-password', password.slice(0, -1))
+  await input('reset-confirm', password.slice(0, -1))
+  await click('Reset Password')
+  await waitText('Use at least 8 characters')
+  await input('reset-password', password)
+  await until(
+    () => evaluate('document.querySelectorAll(".password-requirements .is-valid").length === 5'),
+    'All five password requirements should pass.',
+  )
+  await click('Reset Password')
+  await waitText('Passwords must match.')
+  assert.equal(calls.reset, 0)
+  await input('reset-confirm', password)
+  await click('Reset Password')
+  await waitText('Password reset successful.')
+
+  await send('Page.navigate', { url: appUrl + '/signup' })
   await waitText('Send verification code')
   await input('signup-name', user.full_name)
   await input('signup-email', user.email)
@@ -177,5 +204,5 @@ test('registration OTP UI signs in and opens onboarding', { timeout: 30_000 }, a
   await click('Verify Email')
   await until(() => evaluate('location.pathname === "/onboarding"'), 'Verification did not navigate to onboarding.')
   await waitText('Education')
-  assert.deepEqual(calls, { start: 3, verify: 3, resend: 1 })
+  assert.deepEqual(calls, { start: 3, verify: 3, resend: 1, reset: 1 })
 })
