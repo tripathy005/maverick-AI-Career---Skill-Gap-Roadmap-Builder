@@ -4,12 +4,12 @@ The `job_opportunities` Django app collects and publishes shared role-based vaca
 
 ## Jobs Actor: `agentx/all-jobs-scraper`
 
-The registered Actor is the third-party Apify Actor [`agentx/all-jobs-scraper`](https://apify.com/agentx/all-jobs-scraper). Its adapter is [agentx_adapter.py](apps/job_opportunities/agentx_adapter.py). Set `APIFY_JOBS_ACTOR_ID=agentx/all-jobs-scraper`. If the variable is blank, scraping is disabled, and other Actor IDs are rejected before any network request.
+The registered Actor is the third-party Apify Actor [`agentx/all-jobs-scraper`](https://apify.com/agentx/all-jobs-scraper). Its adapter is [agentx_adapter.py](apps/job_opportunities/agentx_adapter.py). Set `APIFY_JOBS_ACTOR_ID=agentx/all-jobs-scraper`. When the variable is unset, this Actor is used. An explicitly blank value disables scraping, and other Actor IDs are rejected before any network request.
 
 The input and dataset schemas were verified on 2026-12-13 from the Actor's published build:
 
-- **Input:** one Actor run per search. The run receives `keyword` (role title plus an optional modifier such as "internship"), `country` (a country name, so `JOB_SEARCH_COUNTRY=IN` is sent as "India"), `platforms` (`JOB_PLATFORMS`, default LinkedIn, Indeed and Naukri.com) and `max_results` (rows *per platform*, set to an equal share of `JOB_RESULTS_PER_SEARCH`). It also receives `posted_since` (the last 30 days) and `job_type` (`internship` for internship searches, otherwise `all`). Only India is mapped today. Add other countries to `COUNTRY_NAMES` after checking the Actor's country list.
-- **Cost control:** pricing is pay per event, a start fee per run plus a fee per dataset item, about $0.0035 at the free tier. `JOB_MAX_CHARGE_USD` is split across the runs of a batch. Each run is started with `maxTotalChargeUsd`, and `max_results` is sized to fit the budget and `JOB_MAX_RESULTS_PER_ROLE`. A live test search (India, 3 platforms, $0.05 cap) took 32 seconds and returned 8 jobs, 7 of which passed role relevance.
+- **Input:** one Actor run per search. The run receives `keyword` (role title plus an optional modifier such as "internship"), `country` (a country name, so `JOB_SEARCH_COUNTRY=IN` is sent as "India"), `platforms` (`JOB_PLATFORMS`, default LinkedIn, Indeed and Naukri.com) and `max_results` (rows *per platform*, set to an equal share of the jobs wanted: `JOB_RESULTS_PER_SEARCH` for a role search, `JOB_RESULTS_PER_SUPPLEMENT` for a supplemental one). It also receives `posted_since` (the last 30 days) and `job_type` (`internship` for internship searches, otherwise `all`). Only India is mapped today. Add other countries to `COUNTRY_NAMES` after checking the Actor's country list.
+- **Cost control:** pricing is pay per event. On the free tier a run costs $0.01 plus $0.0049 per job (read from Apify on 2026-12-17; it was $0.0035 before 30 November). Every search is costed up front. A role search asks each of the 3 platforms for 4 jobs (12 jobs, about $0.069) and keeps 10. A supplemental search asks for 1 job per platform (about $0.025) and keeps 3. Each run gets its own `maxTotalChargeUsd` ceiling sized to that estimate (never below $0.05), and the searches of a collection are funded in order until `JOB_MAX_CHARGE_USD` is used up. The rest wait for the next run instead of failing it. At most 3 runs are in flight at once, because the free plan allows 5 concurrent runs. A run that fails or times out costs only its own role; the others are kept. A live search (India, 3 platforms) took about 30 seconds.
 - **Output mapping:** the mapping covers title, `company_name`, `platform_url` and `official_url` (application links), the raw and country `location`, description, `job_type`, `work_mode`/`is_remote`, `job_level` and `experience_range`, salary minimum/maximum/currency/period, `posted_date`, `valid_through`, the comma-separated `skills` and the company industry, website and logo. Contact fields (`emails` and `phones`) are never requested or stored.
 
 The internal `collect(searches, settings, deadline=...)` contract returns a list keyed by each requested `Search`. See [normalization.py](apps/job_opportunities/normalization.py) for the accepted record keys.
@@ -18,7 +18,13 @@ The internal `collect(searches, settings, deadline=...)` contract returns a list
 
 `POST /api/v1/jobs/search/` queues a `JobRequest` and returns 202. When the Actor is configured, the view starts [background.py](apps/job_opportunities/background.py), which processes the queue at once in a background thread of the web process and returns without blocking the request. Each process runs at most one draining thread. The PostgreSQL lease still prevents overlapping collections. A request interrupted by a server restart is marked failed when its 15-minute lease expires, and the student can retry.
 
-The frontend polls `GET /api/v1/jobs/search/{id}/` every 5 seconds for up to about 6 minutes. It then reloads recommendations and shows whether the search completed, found too few results, or failed. If a search is still running when the page opens, the page resumes polling. There is no scheduled job refresh. Jobs are collected only on demand, though `refresh_job_opportunities` can still be run manually.
+The frontend polls `GET /api/v1/jobs/search/{id}/` every 5 seconds for up to about 6 minutes. It then reloads recommendations and shows whether the search completed, found too few results, or failed. If a search is still running when the page opens, the page resumes polling. A student whose role already has enough fresh jobs does not start a collection, so on-demand searches cost nothing once the scheduled run has covered the role.
+
+## Scheduled run (06:00 IST)
+
+The GitHub Actions workflow [daily-learning-refresh.yml](../.github/workflows/daily-learning-refresh.yml) runs `refresh_job_opportunities` every day as its own job, independent of the learning job. A full run (no `--user-id` or `--job-role`) only refreshes the roles that are **due**: a role is due when any of its students has fewer than `JOB_MIN_FRESH_RESULTS` jobs collected within `JOB_FRESHNESS_HOURS`. Due roles are ordered by fewest fresh jobs, then most students, so a limited budget goes where it helps most. Use `--force` to refresh every role regardless.
+
+With the defaults (96 hours, 10 jobs per role at about $0.07 per role), each role is re-collected every 4 days, which for 6 roles is about $3 per month. For comparison, a daily refresh of 6 roles (`JOB_FRESHNESS_HOURS=24`) costs about $12 per month, more than a $5 Apify plan. The supplemental pass is optional: it only runs for roles that still lack enough suitable jobs, it is skipped when less than 90 seconds remain, and its failure keeps the role search results. The command prints how many searches were funded, how many succeeded or failed, and the estimated spend.
 
 ## Storage, ranking, and freshness
 
@@ -36,15 +42,16 @@ The frontend polls `GET /api/v1/jobs/search/{id}/` every 5 seconds for up to abo
 | --- | --- |
 | `APIFY_JOBS_ACTOR_ID` | `agentx/all-jobs-scraper` (blank disables scraping) |
 | `JOB_PLATFORMS` | `LinkedIn,Indeed,Naukri.com` (1 to 5 of the Actor's boards) |
-| `JOB_RESULTS_PER_SEARCH` | 10 jobs in total per search batch across all platforms. Each platform is asked for an equal share (`ceil(10 / 3) = 4`), and the results are trimmed to 10 by taking platforms in turn. A batch of supplemental searches shares the same total (for example 3 + 3 + 2 + 2). |
+| `JOB_RESULTS_PER_SEARCH` | 10 jobs kept for each role search across all platforms. Each platform is asked for an equal share (`ceil(10 / 3) = 4`), and the results are trimmed to 10 by taking platforms in turn. |
+| `JOB_RESULTS_PER_SUPPLEMENT` | 3 jobs kept for each supplemental search |
 | `APIFY_API_TOKEN` | Existing server-only Apify token |
 | `JOB_SEARCH_COUNTRY`, `JOB_SEARCH_LOCATION` | `IN`, `India` |
 | `JOB_MAX_QUERIES` | 100 base and supplemental searches per collection |
 | `JOB_MAX_RESULTS_PER_ROLE` | 30 unique jobs collected per role per run |
 | `JOB_MIN_FRESH_RESULTS` | 5 fresh jobs compatible with reported experience |
-| `JOB_FRESHNESS_HOURS` | 24 |
-| `JOB_MAX_CHARGE_USD` | 0.25 per collection, shared by query phases |
-| `JOB_TIMEOUT_SECONDS` | 120 seconds per collection. 300 is recommended for on-demand runs, because the base and supplemental searches run one after the other. |
+| `JOB_FRESHNESS_HOURS` | 96. A role is due for a refresh once its jobs are this old. |
+| `JOB_MAX_CHARGE_USD` | 0.30. Ceiling for the estimated spend of one collection: 75% for role searches and 25% for supplemental ones. |
+| `JOB_TIMEOUT_SECONDS` | 300 seconds per collection (up to 900) |
 | `JOB_SEARCH_USER_LIMIT`, `JOB_SEARCH_GLOBAL_LIMIT` | 3 new subscriptions per user and 20 recent or active jobs globally |
 
 ## PowerShell
@@ -77,7 +84,8 @@ python manage.py process_job_collection_requests --settings=config.settings.deve
 # Inspect counts and outcomes from PostgreSQL without retrieving raw metadata.
 python manage.py shell --settings=config.settings.development -c "from apps.job_opportunities.models import Job, JobRun; print(Job.objects.count()); print(list(JobRun.objects.order_by('-started_at').values('id','status','job_count','query_count')[:5]))"
 
-# The future 06:00 IST workflow runs these independently (00:30 UTC).
+# The 06:00 IST workflow (00:30 UTC) runs these as two independent jobs. A full run only refreshes due roles;
+# add --force to refresh every role.
 python manage.py refresh_learning_resources --settings=config.settings.development
 python manage.py refresh_job_opportunities --settings=config.settings.development
 
@@ -87,7 +95,7 @@ if (-not $env:DATABASE_URL) { throw 'Set MAVERICK_TEST_DATABASE_URL to a dedicat
 python manage.py test --noinput --settings=config.settings.development
 ```
 
-Migration `job_opportunities.0001_initial` adds job tables and references existing onboarding profiles. The test runner needs permission to create and drop its isolated test database. Queue processing handles at most one job per invocation and requires separate recurring execution when deployed. No schedule or worker service is installed by this change.
+Migration `job_opportunities.0001_initial` adds job tables and references existing onboarding profiles. The test runner needs permission to create and drop its isolated test database. Queue processing handles at most one job per invocation. On-demand searches run in a background thread of the web process (see above), and the scheduled run is the GitHub Actions workflow. No worker service is installed.
 
 ## Postman
 

@@ -1,3 +1,4 @@
+import logging
 import math
 import re
 from collections import deque
@@ -8,7 +9,7 @@ from itertools import zip_longest
 from time import monotonic
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -16,15 +17,17 @@ from apps.onboarding.models import OnboardingProfile
 from common.dataset_storage import DatasetStorageError
 
 from .models import (
-    CollectionRequest, CollectionRun, CollectionState, ProfilePublication, ProfileResult, Recommendation,
-    Resource, ResourceSnapshot, RoleResource, SkillResource,
+    CollectedQuery, CollectionRequest, CollectionRun, CollectionState, ProfilePublication, ProfileResult,
+    Recommendation, Resource, ResourceSnapshot, RoleResource, SkillResource,
 )
 from .normalization import Candidate, bounded_record, normalize_result
 from .personalization import plan_for
-from .provider import BATCH_SIZE, CollectionError, query_key
+from .provider import BATCH_SIZE, CollectionError, bounded_int, query_key
+
+logger = logging.getLogger("maverick.learning")
 
 LEASE_DURATION = timedelta(minutes=30)
-COLLECTION_SECONDS = 600
+COLLECTION_SECONDS = 1500  # at most 30 queries in batches of 10; must stay below LEASE_DURATION
 SCHEMA_VERSION = 1
 RAW_RETENTION = timedelta(days=30)
 
@@ -85,12 +88,70 @@ def check_deadline(deadline):
         raise CollectionError("timeout", "Collection exceeded its execution deadline.")
 
 
+QUERY_PRICE_USD = Decimal("0.0045")  # Google search scraper, per results page (free tier, Dec 2026)
+
+
+def due_queries(terms):
+    """The queries a collection would pay for now: not paid for within the reuse window."""
+    recent = recently_collected(terms)
+    return [term for term in terms if query_key(term) not in recent]
+
+
+def query_reuse_hours():
+    """How long a paid Google query is reused instead of re-run (0 disables reuse)."""
+    return bounded_int("LEARNING_QUERY_REUSE_HOURS", 240, 0, 2160)
+
+
+def recently_collected(terms):
+    hours = query_reuse_hours()
+    if not hours or not terms:
+        return set()
+    return set(CollectedQuery.objects.filter(
+        key__in=[query_key(term) for term in terms], collected_at__gte=timezone.now() - timedelta(hours=hours),
+    ).values_list("key", flat=True))
+
+
+def record_collected(keys):
+    """Remember paid queries, but only after their results were published.
+
+    Best effort: the collection is already published, so a failure here only means those queries
+    may be paid for again by the next run.
+    """
+    now = timezone.now()
+    try:
+        CollectedQuery.objects.bulk_create(
+            [CollectedQuery(key=key, collected_at=now) for key in keys],
+            update_conflicts=True, unique_fields=["key"], update_fields=["collected_at"],
+        )
+    except DatabaseError:
+        logger.warning("Collected queries could not be recorded.")
+
+
 def fetch_queries(provider, cache, terms, charge, limit):
-    pending = [term for term in terms if query_key(term) not in cache][:max(0, limit - len(cache))]
+    """Fetch the queries not already in `cache` or paid for recently, at most `limit` per collection.
+
+    A batch the Actor fails to finish is skipped: its queries stay uncached (and unrecorded) so a later
+    run retries them. Only when every batch fails and nothing was collected does the run fail.
+    """
+    recent = recently_collected(terms)
+    pending = [term for term in terms if query_key(term) not in cache and query_key(term) not in recent]
+    pending = pending[:max(0, limit - len(cache))]
+    attempted = failed = 0
+    last_error = None
     for offset in range(0, len(pending), BATCH_SIZE):
         batch = pending[offset:offset + BATCH_SIZE]
-        results = provider.collect(batch, charge)
+        attempted += 1
+        try:
+            results = provider.collect(batch, charge)
+        except CollectionError as error:
+            if error.code != "actor_failed":
+                raise
+            failed, last_error = failed + 1, error
+            logger.warning("A learning-resource batch did not finish and was skipped.")
+            continue
         cache.update({query_key(term): results.get(query_key(term), []) for term in batch})
+    if attempted and failed == attempted and not any(cache.values()):
+        raise last_error
 
 
 def snapshot_candidate(snapshot):
@@ -270,7 +331,7 @@ def collect_recommendations(profiles, plans, config, provider, charge):
         if sample:
             audit[term] = sample
             remaining -= len(sample)
-    return selections, mappings, audit
+    return selections, mappings, audit, list(cache)
 
 
 def resource_id(candidate):
@@ -430,7 +491,9 @@ def execute_collection(profiles, config, storage, provider_class, *, isolated=Fa
             )
             for profile in profiles
         ])
-        selections, mappings, audit = collect_recommendations(profiles, plans, config, provider_class(config, deadline), charge)
+        selections, mappings, audit, fetched = collect_recommendations(
+            profiles, plans, config, provider_class(config, deadline), charge,
+        )
         for result in results:
             result.video_count, result.course_count, result.insufficient = coverage(selections[result.profile_id], config)
         ProfileResult.objects.bulk_update(results, ["video_count", "course_count", "insufficient"])
@@ -444,6 +507,7 @@ def execute_collection(profiles, config, storage, provider_class, *, isolated=Fa
             raise CollectionError("coverage", "Some profiles lacked enough relevant individual videos or courses.")
         checksum = upload_dataset(storage, run, results, selections, deadline) if storage is not None else ""
         publish(run, results, selections, mappings, checksum, deadline, request_id)
+        record_collected(fetched)
     except BaseException as error:
         code = error.code if isinstance(error, CollectionError) else "interrupted" if isinstance(error, KeyboardInterrupt) else "internal"
         CollectionRun.objects.filter(pk=run.pk, status=CollectionRun.Status.COLLECTING).update(

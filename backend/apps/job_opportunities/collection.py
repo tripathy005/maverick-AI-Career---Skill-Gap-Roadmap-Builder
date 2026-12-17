@@ -1,6 +1,8 @@
+import logging
 from collections import defaultdict
 from dataclasses import replace
 from datetime import timedelta
+from decimal import Decimal
 from time import monotonic
 
 from django.db import transaction
@@ -16,6 +18,10 @@ from .recommendations import available_jobs, coverage_count, job_match, ranked
 
 LEASE = timedelta(minutes=15)
 RAW_RETENTION = timedelta(days=30)
+BASE_SHARE = Decimal("0.75")  # share of the charge ceiling for role searches; the rest is for supplemental ones
+SUPPLEMENT_MIN_SECONDS = 90  # skip the optional supplemental pass when less time than this is left
+
+logger = logging.getLogger("maverick.jobs")
 
 
 def lock_state():
@@ -181,13 +187,22 @@ def execute(profiles, settings, provider, *, request=None):
     deadline = monotonic() + settings.timeout
     try:
         bases, extras = grouped_searches(profiles, settings.max_queries)
-        charge = settings.max_charge / (2 if extras else 1)
-        records = collect_batch(provider, bases, settings, deadline, charge)
+        # The role searches get most of the budget; the optional supplemental pass gets the rest.
+        base_charge = settings.max_charge * (BASE_SHARE if extras else 1)
+        records = collect_batch(provider, bases, settings, deadline, base_charge)
         now = timezone.now()
         lacking = {(profile.career_domain, profile.target_job_role) for profile in profiles
                    if needs_supplement(profile, records, settings, now)}
         extras = [search for search in extras if (search.domain, search.role) in lacking]
-        records.extend(collect_batch(provider, extras, settings, deadline, charge))
+        if extras and deadline - monotonic() >= SUPPLEMENT_MIN_SECONDS:
+            try:
+                records.extend(collect_batch(provider, extras, settings, deadline, settings.max_charge - base_charge))
+            except CollectionError as error:
+                # Supplemental searches only add variety. Their failure must not discard the role searches.
+                logger.warning("Supplemental job searches were skipped.", extra={"error_code": error.code})
+                extras = []
+        else:
+            extras = []
         publish(run, profiles, records, len(bases) + len(extras), settings, deadline, request)
     except BaseException as error:
         code = error.code if isinstance(error, CollectionError) else "internal"

@@ -9,14 +9,20 @@ Contract verified on 2026-12-13 from the Actor's published input and dataset sch
   (text), `experience_range`, `salary_minimum`, `salary_maximum`, `salary_currency`,
   `salary_period`, `posted_date`, `valid_through`, `company_industry`, `company_website`,
   `company_logo`. Contact fields (`emails`, `phones`) are never requested or stored.
-- Pricing: pay per event, a start fee per run plus a fee per dataset item. Each run is capped
-  with `maxTotalChargeUsd`, and the whole collection stays within JOB_MAX_CHARGE_USD.
-One Actor run is started per search and all runs are polled together, within the deadline.
+- Pricing (pay per event, free tier, read from Apify on 2026-12-17): $0.01 per run plus $0.0049
+  per job. Each search is costed up front: its estimate and a per-run `maxTotalChargeUsd` ceiling are
+  derived from the number of jobs it asks for, and the searches of a batch are funded in order
+  until JOB_MAX_CHARGE_USD is used up (the rest wait for the next run instead of failing it).
+One Actor run is started per search. At most MAX_PARALLEL_RUNS run at once (the Apify free plan
+allows 5 concurrent runs), and each wave is polled within the deadline.
 """
+import logging
 import os
 import re
+from collections import Counter
+from dataclasses import dataclass
 from datetime import timedelta, timezone as dt_timezone
-from decimal import ROUND_DOWN, Decimal
+from decimal import ROUND_UP, Decimal
 from time import monotonic, sleep
 from types import SimpleNamespace
 
@@ -25,10 +31,16 @@ from django.utils.dateparse import parse_datetime
 
 from apps.learning_resources.provider import RUN_STATUSES, ApifyGoogleSearch, CollectionError, bounded_int
 
+logger = logging.getLogger("maverick.jobs")
+
 ACTOR_ID = "agentx/all-jobs-scraper"
 ACTOR_PATH = "agentx~all-jobs-scraper"
 START_FEE = Decimal("0.01")
-RESULT_FEE = Decimal("0.0035")  # highest published per-item price (free tier)
+RESULT_FEE = Decimal("0.0049")  # per job, free tier (Actor pricing since 2026-11-30)
+MIN_RUN_CAP = Decimal("0.05")  # smallest maxTotalChargeUsd verified to be accepted for this Actor
+CAP_MARGIN = Decimal("1.1")
+MAX_PARALLEL_RUNS = 3
+RUN_TIMEOUT_SECONDS = 180
 POSTED_WITHIN_DAYS = 30
 POLL_SECONDS = 3
 # The Actor's `country` input takes country names. Add entries after checking the Actor's list.
@@ -48,8 +60,48 @@ OUTPUT_FIELDS = ",".join((
 
 
 def results_per_search():
-    """Total jobs kept per search across all platforms (the Actor itself only limits per platform)."""
+    """Jobs kept for each role search across all platforms (the Actor itself only limits per platform)."""
     return bounded_int("JOB_RESULTS_PER_SEARCH", 10, 1, 100)
+
+
+def supplement_results():
+    """Jobs kept for each supplemental (skill or level focused) search of a role."""
+    return bounded_int("JOB_RESULTS_PER_SUPPLEMENT", 3, 1, 30)
+
+
+@dataclass(frozen=True)
+class PlannedSearch:
+    search: object
+    keep: int
+    per_platform: int
+    estimate: Decimal
+    cap: Decimal
+
+
+def plan_searches(searches, settings, platform_count):
+    """Cost each search up front: the Actor's max_results is per platform, so ask each platform for an
+    equal share (rounded up) and keep `keep` jobs afterwards."""
+    base_keep = min(results_per_search(), settings.max_per_role)
+    supplement_keep = min(supplement_results(), base_keep)
+    planned = []
+    for search in searches:
+        keep = supplement_keep if search.modifier else base_keep
+        per_platform = -(-keep // platform_count)
+        estimate = START_FEE + RESULT_FEE * per_platform * platform_count
+        cap = max(MIN_RUN_CAP, (estimate * CAP_MARGIN).quantize(Decimal("0.01"), rounding=ROUND_UP))
+        planned.append(PlannedSearch(search, keep, per_platform, estimate, cap))
+    return planned
+
+
+def fund_searches(planned, charge):
+    """The longest prefix of `planned` whose estimated cost fits in `charge`, and that cost."""
+    funded, total = [], Decimal(0)
+    for item in planned:
+        if total + item.estimate > charge:
+            break
+        funded.append(item)
+        total += item.estimate
+    return funded, total
 
 
 def balanced(records, limit):
@@ -209,6 +261,8 @@ class AllJobsScraper:
 
     def __init__(self, credentials):
         self.token = credentials.token
+        # Totals across every collect() call of one collection, printed by the scheduled command.
+        self.stats = Counter()
 
     def collect(self, searches, settings, *, deadline):
         if not searches:
@@ -217,65 +271,70 @@ class AllJobsScraper:
         if country is None:
             raise CollectionError("configuration", "JOB_SEARCH_COUNTRY is not supported by the jobs Actor.")
         platforms = configured_platforms()
+        planned = plan_searches(searches, settings, len(platforms))
+        funded, estimate = fund_searches(planned, settings.max_charge)
+        if not funded:
+            raise CollectionError("configuration", "JOB_MAX_CHARGE_USD is too low to fund even one job search.")
+        # Searches beyond the budget return no jobs now; the scheduled run picks the neediest roles first
+        # and the rest are collected on a later day, so a small budget never fails the whole run.
+        self.stats["requested"] += len(planned)
+        self.stats["funded"] += len(funded)
+        self.stats["estimated_usd"] += estimate
+        if len(funded) < len(planned):
+            logger.warning("The job budget funds part of this batch.")
+
         client = ApifyGoogleSearch(SimpleNamespace(token=self.token), deadline)
-        budget = (settings.max_charge / len(searches)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
-        affordable = int((budget - START_FEE) / RESULT_FEE) if budget > START_FEE else 0
-        if affordable < len(platforms):
-            raise CollectionError("configuration", "JOB_MAX_CHARGE_USD is too low for the selected job platforms.")
-        # JOB_RESULTS_PER_SEARCH (e.g. 10) is the total for this batch, split across its searches; a
-        # batch of supplemental searches therefore adds at most that many more. The Actor's
-        # max_results is per platform, so ask each platform for an equal share (rounded up) and
-        # trim to the share afterwards.
-        total = min(results_per_search(), settings.max_per_role)
-        shares = {
-            search: max(1, total // len(searches) + (1 if index < total % len(searches) else 0))
-            for index, search in enumerate(searches)
-        }
-        largest = max(shares.values())
-        per_platform = max(1, min(-(-largest // len(platforms)), affordable // len(platforms)))
-        timeout = int(deadline - monotonic()) - 20
-        if timeout < 30:
-            raise CollectionError("timeout", "There is insufficient time to start the jobs Actor.")
         posted_since = (timezone.now() - timedelta(days=POSTED_WITHIN_DAYS)).date().isoformat()
-
-        runs = {}
-        for search in searches:
-            payload = {
-                "keyword": " ".join(filter(None, (search.title, search.modifier))),
-                "country": country,
-                "max_results": per_platform,
-                "platforms": platforms,
-                "posted_since": posted_since,
-                "job_type": "internship" if search.modifier == "internship" else "all",
-            }
-            if settings.location and settings.location.casefold() != country.casefold():
-                payload["location"] = settings.location
-            response = client.request(f"acts/{ACTOR_PATH}/runs", parameters={
-                "timeout": timeout, "maxTotalChargeUsd": str(budget), "restartOnError": "false",
-            }, payload=payload)
-            runs[search] = client.run_data(response)
-
-        while any(run.get("status") in RUN_STATUSES for run in runs.values()):
-            if monotonic() + POLL_SECONDS >= deadline:
-                raise CollectionError("timeout", "The jobs Actor did not complete before the deadline.")
-            sleep(POLL_SECONDS)
-            for search, run in runs.items():
-                if run.get("status") in RUN_STATUSES:
-                    run_id = client.identifier(run.get("id"))
-                    runs[search] = client.run_data(client.request(f"actor-runs/{run_id}"))
-
-        if not any(run.get("status") == "SUCCEEDED" for run in runs.values()):
+        results = {item.search: [] for item in planned}
+        started = succeeded = 0
+        last_error = None
+        for offset in range(0, len(funded), MAX_PARALLEL_RUNS):
+            run_timeout = min(int(deadline - monotonic()) - 20, RUN_TIMEOUT_SECONDS)
+            if run_timeout < 30:
+                break  # not enough time to start another wave; keep what has been collected
+            wave = {}
+            for item in funded[offset:offset + MAX_PARALLEL_RUNS]:
+                payload = {
+                    "keyword": " ".join(filter(None, (item.search.title, item.search.modifier))),
+                    "country": country,
+                    "max_results": item.per_platform,
+                    "platforms": platforms,
+                    "posted_since": posted_since,
+                    "job_type": "internship" if item.search.modifier == "internship" else "all",
+                }
+                if settings.location and settings.location.casefold() != country.casefold():
+                    payload["location"] = settings.location
+                try:
+                    response = client.request(f"acts/{ACTOR_PATH}/runs", parameters={
+                        "timeout": run_timeout, "maxTotalChargeUsd": str(item.cap), "restartOnError": "false",
+                    }, payload=payload)
+                    wave[item] = client.run_data(response)
+                    started += 1
+                except CollectionError as error:
+                    last_error = error  # one rejected start must not discard the other roles
+            while any(run.get("status") in RUN_STATUSES for run in wave.values()):
+                if monotonic() + POLL_SECONDS >= deadline:
+                    break
+                sleep(POLL_SECONDS)
+                for item, run in wave.items():
+                    if run.get("status") in RUN_STATUSES:
+                        wave[item] = client.run_data(client.request(f"actor-runs/{client.identifier(run.get('id'))}"))
+            for item, run in wave.items():
+                if run.get("status") != "SUCCEEDED":
+                    self.stats["failed"] += 1  # failed, timed out or unfinished: this role waits for the next run
+                    continue
+                dataset = client.identifier(run.get("defaultDatasetId"))
+                rows = client.request(f"datasets/{dataset}/items", parameters={
+                    "format": "json", "clean": "true", "limit": item.per_platform * len(platforms),
+                    "fields": OUTPUT_FIELDS,
+                })
+                if not isinstance(rows, list):
+                    raise CollectionError("provider_response", "The jobs Actor returned an invalid dataset.")
+                results[item.search] = balanced([record for row in rows if (record := to_record(row))], item.keep)
+                succeeded += 1
+                self.stats["succeeded"] += 1
+        if not started:
+            raise last_error or CollectionError("timeout", "There is insufficient time to start the jobs Actor.")
+        if not succeeded:
             raise CollectionError("actor_failed", "The jobs Actor did not complete successfully.")
-        results = {}
-        for search, run in runs.items():
-            if run.get("status") != "SUCCEEDED":
-                results[search] = []  # one failed search must not discard the others
-                continue
-            dataset = client.identifier(run.get("defaultDatasetId"))
-            rows = client.request(f"datasets/{dataset}/items", parameters={
-                "format": "json", "clean": "true", "limit": per_platform * len(platforms), "fields": OUTPUT_FIELDS,
-            })
-            if not isinstance(rows, list):
-                raise CollectionError("provider_response", "The jobs Actor returned an invalid dataset.")
-            results[search] = balanced([record for row in rows if (record := to_record(row))], shares[search])
         return results
