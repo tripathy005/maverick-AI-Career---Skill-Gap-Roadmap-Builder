@@ -102,7 +102,7 @@ The database controls retain their existing statuses. Access configuration and r
 
 ## Settings profiles and application foundation evidence
 
-- SEC-002 and SEC-003. The project retains Django's PBKDF2 hashing defaults and standard password validators, with a 12-character minimum. Password enrollment, recovery, and Argon2id are pending authentication development.
+- SEC-002 and SEC-003. The project retains Django's PBKDF2 hashing defaults and standard common-password, numeric-password, and similarity validators. The current password requirements for registration and recovery are documented in the [authentication guide](../../backend/AUTHENTICATION.md#password-requirements).
 - SEC-015, SEC-025, SEC-027, SEC-028, and SEC-042. Offline production checks exercised HTTPS redirection, host rejection, nosniff, frame denial, referrer policy, and allowlisted CORS. Secure cookie flags are configured. Live cookie and proxy checks are pending. Django deploy check reported `security.W004` while HSTS is deferred until hosting is verified.
 - SEC-019. Both profiles retain Django's CSRF middleware and explicit trusted-origins settings. Authenticated write tests remain pending.
 - SEC-026. Plan separate React and Django admin policies and report-only validation. No CSP enforcement is configured.

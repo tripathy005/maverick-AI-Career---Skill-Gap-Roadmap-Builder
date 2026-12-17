@@ -1,9 +1,11 @@
-import { getPasswordChecks } from '../../utils/passwordValidation.js'
+import { getPasswordChecks, PASSWORD_MIN_LENGTH } from '../../utils/passwordValidation.js'
 
 const requirements = [
-  ['length', 'At least 12 characters'],
-  ['letter', 'One letter'],
+  ['length', `At least ${PASSWORD_MIN_LENGTH} characters`],
+  ['uppercase', 'One uppercase letter'],
+  ['lowercase', 'One lowercase letter'],
   ['number', 'One number'],
+  ['special', 'One special character'],
 ]
 
 export default function PasswordRequirements({ value }) {

@@ -18,7 +18,7 @@ from rest_framework.test import APIClient
 from .models import RegistrationChallenge, RegistrationRateBucket
 
 User = get_user_model()
-PASSWORD = "VeryStrongPassphrase!2026"
+PASSWORD = "Q7!kZ8m#"
 TEST_MAIL = "django.core.mail.backends.locmem.EmailBackend"
 POLICY = {
     "ttl": 300, "cooldown": 60, "attempts": 5, "resends": 3, "email_checks": 15,
@@ -62,7 +62,7 @@ class RegistrationOTPTests(TestCase):
         self.assertEqual(response.status_code, 202)
         return response.json()["challenge_id"], last_code()
 
-    def test_verification_creates_one_account_and_signs_in(self):
+    def test_verification_creates_one_account_with_an_eight_character_password_and_signs_in(self):
         client = APIClient(enforce_csrf_checks=True)
         challenge, code = self.begin()
         pending = RegistrationChallenge.objects.get()

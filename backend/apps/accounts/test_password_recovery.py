@@ -29,7 +29,7 @@ from .password_recovery import reset_password
 User = get_user_model()
 EMAIL = "student@example.com"
 OLD_PASSWORD = "OriginalPassphrase!7431"
-NEW_PASSWORD = "ReplacementPassphrase!8921"
+NEW_PASSWORD = "D4@vX2s!"
 FRONTEND = "https://app.example.com"
 SENDER = "maverick-demo@gmail.com"
 GMAIL_BACKEND = "common.gmail.EmailBackend"
@@ -185,7 +185,7 @@ class PasswordRecoveryTests(TestCase):
             self.assertEqual(result.status_code, 200 if index < 10 else 429)
         self.assertEqual(len(mail.outbox), 3)
 
-    def test_reset_revokes_refresh_sessions_and_requires_new_password_for_login(self):
+    def test_reset_to_an_eight_character_password_revokes_refresh_sessions(self):
         another = User.objects.create_user(username="other", password=OLD_PASSWORD)
         refresh = [RefreshToken.for_user(self.user) for _ in range(2)]
         other_token = RefreshToken.for_user(another)

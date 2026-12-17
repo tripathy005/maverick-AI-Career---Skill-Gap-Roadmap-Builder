@@ -2,6 +2,12 @@
 
 The API uses Django's built-in `User` model and SimpleJWT. Registration creates a user after email verification. The normalized email is used as the username within Django's 150-character limit. Longer emails use a deterministic username derived from the address. Django's unique username index guards concurrent account creation. Registration also checks legacy users by email before creating an account. The accounts migration adds two registration-specific tables and leaves existing users and their credentials intact.
 
+## Password requirements
+
+New passwords for student registration and reset must contain 8 to 128 characters, including an uppercase letter, a lowercase letter, a decimal digit, and a punctuation mark or symbol. Unicode code points count as individual characters. Spaces count toward length but do not satisfy the special-character rule.
+
+Django checks common passwords, entirely numeric passwords, and similarity to account attributes. Login verifies the stored password hash without applying the new-password rules, so existing accounts keep their passwords. Django's built-in password change forms also use the configured validators.
+
 ## Token and browser lifecycle
 
 - Access JWTs are HS256-signed, contain the user ID and standard token claims, and expire after 10 minutes. Send them as `Authorization: Bearer <access>` and keep them in application memory.
