@@ -10,7 +10,9 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ACTOR_ID = "apify/google-search-scraper"
-BATCH_SIZE = 25
+# Queries per Actor run. 25 per run exceeded the run timeout in the scheduled (multi-role) collection,
+# which failed the whole run; smaller runs finish well inside it and cost the same ($0.0045 per query).
+BATCH_SIZE = 10
 MINIMUM_RUN_CHARGE = Decimal("0.50")  # Apify's minimum maxTotalChargeUsd for this Actor (Dec 2026)
 PAGE_SIZE = 20
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -69,8 +71,10 @@ class CollectionConfig:
         targets = CoverageTargets.from_environment()
         return cls(
             token, country, language,
-            bounded_int("APIFY_ACTOR_TIMEOUT_SECONDS", 120, 15, 300), charge,
-            bounded_int("LEARNING_RESOURCE_MAX_QUERIES", 200, 1, 1000),
+            bounded_int("APIFY_ACTOR_TIMEOUT_SECONDS", 240, 15, 300), charge,
+            # Fresh Google queries per collection ($0.0045 each). Queries already paid for within
+            # LEARNING_QUERY_REUSE_HOURS are skipped, so the plan is covered over several days.
+            bounded_int("LEARNING_RESOURCE_MAX_QUERIES", 30, 1, 1000),
             bounded_int("APIFY_MAX_RESULTS_PER_QUERY", 10, 1, 20),
             targets.min_videos, targets.min_courses,
         )

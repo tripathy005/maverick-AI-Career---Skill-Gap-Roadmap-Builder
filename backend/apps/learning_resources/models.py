@@ -160,6 +160,13 @@ class SearchSubscription(models.Model):
         constraints = [models.UniqueConstraint(fields=["profile", "request"], name="learning_unique_search_subscription")]
 
 
+class CollectedQuery(models.Model):
+    """A Google query already paid for and published. Recent ones are skipped by later collections."""
+
+    key = models.CharField(max_length=320, unique=True)
+    collected_at = models.DateTimeField()
+
+
 class StudentResource(models.Model):
     """One student's own state for one shared resource: saved and/or started or completed.
 

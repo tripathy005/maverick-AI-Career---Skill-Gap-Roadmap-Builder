@@ -37,6 +37,9 @@ ENV = {
     "LEARNING_RESOURCE_MIN_VIDEOS": "5",
     "LEARNING_RESOURCE_MIN_COURSES": "5",
     "LEARNING_RESOURCE_MAX_QUERIES": "200",
+    # Query reuse (skip queries paid for recently) is off here so repeated collections re-fetch, as these
+    # tests expect. Reuse is covered by local_tests/test_daily_pipeline.py.
+    "LEARNING_QUERY_REUSE_HOURS": "0",
     "LEARNING_RESOURCE_SEARCH_USER_LIMIT": "3",
     "LEARNING_RESOURCE_SEARCH_GLOBAL_LIMIT": "20",
 }

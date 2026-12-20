@@ -22,10 +22,11 @@ Set `APIFY_API_TOKEN` in the ignored backend `.env`. Keep the existing Django an
 | --- | --- |
 | `APIFY_ACTOR_ID` | `apify/google-search-scraper` |
 | `APIFY_COUNTRY_CODE`, `APIFY_LANGUAGE_CODE` | `in`, `en` |
-| `APIFY_ACTOR_TIMEOUT_SECONDS` | 120 per Actor run |
+| `APIFY_ACTOR_TIMEOUT_SECONDS` | 240 per Actor run of at most 10 queries (up to 300). 120 was too short for the scheduled run. |
 | `APIFY_MAX_RESULTS_PER_QUERY` | 10 organic records |
-| `APIFY_MAX_CHARGE_USD` | 0.25 total across each collection's Actor batches |
-| `LEARNING_RESOURCE_MAX_QUERIES` | 200 distinct queries per collection, including supplemental queries |
+| `APIFY_MAX_CHARGE_USD` | 0.25 total across each collection's Actor batches. Apify rejects a per-run ceiling below $0.50 for this Actor, so each run is sent with at least that; the real cost is one results page per query. |
+| `LEARNING_RESOURCE_MAX_QUERIES` | 30 fresh queries per collection, including supplemental queries (about $0.14 at most) |
+| `LEARNING_QUERY_REUSE_HOURS` | 240. A query already paid for and published within this window is not run again; its resources stay in the shared pool. 0 disables reuse. |
 | `LEARNING_RESOURCE_MIN_VIDEOS`, `LEARNING_RESOURCE_MIN_COURSES` | 5 each |
 | `LEARNING_RESOURCE_SEARCH_USER_LIMIT` | 3 new request subscriptions per user per rolling 24 hours |
 | `LEARNING_RESOURCE_SEARCH_GLOBAL_LIMIT` | 20 new or currently active collection jobs over a rolling 24-hour admission window |
@@ -68,9 +69,22 @@ Use `--skip-ai-topics` to run without AI calls. Dry runs neither refresh stages 
 
 Assessment questions are tagged with the same skill names. The assessment prompt receives `allowed_skills`, and the server maps or rejects any other skill names, so assessment results line up with search planning.
 
+### Cost: what a scheduled run pays for
+
+The Google search scraper charges **$0.0045 per query** (free tier, read from Apify on 2026-12-17). A full plan for 10 students in 6 roles is about 89 first-round queries, or $0.40 if all were re-run, which is $12 per month and more than a $5 Apify plan. Two settings keep the run inside the plan:
+
+- **At most `LEARNING_RESOURCE_MAX_QUERIES` (30) fresh queries per run.** The plan is ordered so every student's first skill is covered first.
+- **A query already paid for is skipped for `LEARNING_QUERY_REUSE_HOURS` (10 days).** Paid queries are recorded in `CollectedQuery`, but only after the run published. Resources found earlier stay in the shared pool, so recommendations are still rebuilt every day from the whole pool plus whatever new queries returned. The first plan is therefore covered over about 3 days and then costs about $1 per month.
+
+`refresh_learning_resources --dry-run` prints how many queries are due and the estimated cost.
+
+### Why the scheduled run failed on 14–17 December
+
+Every scheduled run failed with `actor_failed` after about 122 seconds. The scheduled plan sent batches of 25 queries that exceeded the 120-second Actor run timeout, and one failed batch failed the whole run and discarded the batches already fetched. Single-student runs were small enough to finish. The batch size is now 10, the run timeout is 240 seconds, the collection window is 25 minutes, and a batch that does not finish is skipped (its queries are retried by a later run). The run fails only if every batch fails.
+
 ### Scheduling at 06:00 IST
 
-The daily refresh runs as a free GitHub Actions scheduled workflow, [`.github/workflows/daily-learning-refresh.yml`](../.github/workflows/daily-learning-refresh.yml). It runs on GitHub's machines and connects directly to the Neon database. It doesn't use the Render web service, so Render's free plan and gunicorn's timeout don't affect it.
+The daily refresh runs as a free GitHub Actions scheduled workflow, [`.github/workflows/daily-learning-refresh.yml`](../.github/workflows/daily-learning-refresh.yml). It runs on GitHub's machines and connects directly to the Neon database. It doesn't use the Render web service, so Render's free plan and gunicorn's timeout don't affect it. The same workflow also runs the job refresh as a separate job; see [JOB_OPPORTUNITIES.md](JOB_OPPORTUNITIES.md).
 
 | Setting | Value |
 | --- | --- |
@@ -78,7 +92,7 @@ The daily refresh runs as a free GitHub Actions scheduled workflow, [`.github/wo
 | Commands | `refresh_learning_resources --check-config`, then `refresh_learning_resources`, then `process_learning_resource_requests` |
 | Settings module | `config.settings.jobs`: the base settings without production's web-only checks (hosts, CORS, Gmail) |
 | Repository secrets | `DATABASE_URL`, `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY`, `APIFY_API_TOKEN`, `OPENROUTER_API_KEY`. Copy the same values from the Render web service. |
-| Other settings | Code defaults, the same as `.env.example` |
+| Other settings | Written in the workflow file: `APIFY_ACTOR_TIMEOUT_SECONDS`, `LEARNING_RESOURCE_MAX_QUERIES` and `LEARNING_QUERY_REUSE_HOURS`. GitHub never reads `backend/.env`, so a value there does not affect the workflow. |
 
 - GitHub runs scheduled workflows only from the default branch (`main`), and turns them off after 60 days without repository activity.
 - Run the workflow manually from the Actions tab with **Run workflow**. A manual run is a dry run unless you clear **dry_run**.
