@@ -1,8 +1,13 @@
-# Daily learning-resource refresh at 06:00 IST.
+# Daily refresh at 06:00 IST: learning resources and job opportunities.
 # Runs on GitHub's machines against the Neon database; it does not touch the Render web service.
 # Required repository secrets: DATABASE_URL, DJANGO_SECRET_KEY, JWT_SIGNING_KEY,
-# APIFY_API_TOKEN, OPENROUTER_API_KEY. See backend/LEARNING_RESOURCES.md.
-name: Daily learning refresh
+# APIFY_API_TOKEN, OPENROUTER_API_KEY. Everything else is set below (GitHub never reads backend/.env).
+#
+# Cost: both jobs are sized for a $5/month Apify plan. Each daily run only pays for what is due
+# (queries not paid for in the last 10 days, roles whose jobs are older than 4 days), so most days
+# cost little. Apify prices (free tier): $0.0045 per Google query, $0.0049 per job + $0.01 per run.
+# See backend/LEARNING_RESOURCES.md and backend/JOB_OPPORTUNITIES.md before raising these limits.
+name: Daily refresh
 
 on:
   schedule:
@@ -18,11 +23,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: daily-learning-refresh
+  group: daily-refresh
   cancel-in-progress: false
 
 jobs:
-  refresh:
+  # The two jobs are independent: a failure in one does not stop the other.
+  learning:
+    name: Learning resources
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -35,6 +42,9 @@ jobs:
       JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
       APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      APIFY_ACTOR_TIMEOUT_SECONDS: "240"      # per Actor run of 10 queries
+      LEARNING_RESOURCE_MAX_QUERIES: "30"     # fresh Google queries per run (about $0.14 at most)
+      LEARNING_QUERY_REUSE_HOURS: "240"       # skip queries already paid for in the last 10 days
       # A manual run is a dry run unless unticked; scheduled runs are always real.
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
     steps:
@@ -63,3 +73,46 @@ jobs:
       - name: Process queued requests
         if: env.DRY_RUN != 'true'
         run: python manage.py process_learning_resource_requests
+
+  jobs:
+    name: Job opportunities
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.jobs
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+      JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
+      APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN }}
+      APIFY_JOBS_ACTOR_ID: agentx/all-jobs-scraper
+      JOB_PLATFORMS: LinkedIn,Indeed,Naukri.com
+      JOB_RESULTS_PER_SEARCH: "10"            # jobs kept per role
+      JOB_MAX_CHARGE_USD: "0.30"              # ceiling for one run (about $0.07 per role)
+      JOB_FRESHNESS_HOURS: "96"               # a role is refreshed once its jobs are 4 days old; use 24 for daily
+      JOB_TIMEOUT_SECONDS: "300"
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Check configuration
+        run: python manage.py refresh_job_opportunities --check-config
+
+      - name: Dry run
+        if: env.DRY_RUN == 'true'
+        run: python manage.py refresh_job_opportunities --dry-run
+
+      - name: Refresh job opportunities
+        if: env.DRY_RUN != 'true'
+        run: python manage.py refresh_job_opportunities

@@ -7,7 +7,10 @@ from apps.assessments.skill_stages import refresh_skill_stages
 from apps.onboarding.options import DOMAIN_ROLES
 from common.dataset_storage import DatasetStorageError
 
-from ...collection import check_plan_budget, eligible_profiles, execute_collection, query_terms
+from ...collection import (
+    QUERY_PRICE_USD, check_plan_budget, due_queries, eligible_profiles, execute_collection, query_reuse_hours,
+    query_terms,
+)
 from ...personalization import plan_for
 from ...requests import settle_covered_requests
 from ...storage import configured_storage
@@ -48,11 +51,15 @@ class Command(BaseCommand):
             if options["dry_run"]:
                 plans = {profile.pk: plan_for(profile) for profile in profiles}
                 check_plan_budget(plans, config)
-                initial = set(query_terms(plans, "initial"))
-                fallback = set(query_terms(plans, "fallback")) - initial
+                initial = query_terms(plans, "initial")
+                fallback = set(query_terms(plans, "fallback")) - set(initial)
+                due = due_queries(initial)
+                fetch = min(len(due), config.max_queries)
                 self.stdout.write(
-                    f"Dry run: {len(profiles)} eligible profiles, {len(initial)} initial queries, "
-                    f"up to {len(fallback)} fallback queries, capped at {config.max_queries} total. "
+                    f"Dry run: {len(profiles)} eligible profiles, {len(initial)} initial queries "
+                    f"({len(due)} not collected in the last {query_reuse_hours()} hours), up to {len(fallback)} "
+                    f"fallback queries. This run would fetch at most {fetch} queries "
+                    f"(about ${fetch * QUERY_PRICE_USD:.2f}, capped at {config.max_queries}). "
                     "Skill stages and AI topics are not refreshed in a dry run."
                 )
                 return
